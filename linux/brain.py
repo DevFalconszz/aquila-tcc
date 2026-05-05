@@ -1,7 +1,7 @@
 import ollama
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 import os
 
 class AquilaBrain:
@@ -23,7 +23,9 @@ class AquilaBrain:
     def index_documents(self, docs_path):
         if not os.path.exists(docs_path):
             os.makedirs(docs_path)
-            # Cria um arquivo de exemplo se a pasta estiver vazia
+        
+        # Garante que tenha pelo menos um arquivo se a pasta estiver vazia
+        if not os.listdir(docs_path):
             with open(os.path.join(docs_path, "linux_tips.txt"), "w") as f:
                 f.write("Para atualizar o Ubuntu, use o comando: sudo apt update && sudo apt upgrade.\n")
                 f.write("A Áquila é uma assistente desenvolvida para o TCC do Patrick.\n")
@@ -35,9 +37,15 @@ class AquilaBrain:
                 with open(os.path.join(docs_path, file), "r") as f:
                     all_text += f.read() + "\n"
 
+        if not all_text.strip():
+            return
+
         text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
         chunks = text_splitter.split_text(all_text)
         
+        if not chunks:
+            return
+
         self.vector_db = Chroma.from_texts(
             texts=chunks, 
             embedding=self.embeddings, 
