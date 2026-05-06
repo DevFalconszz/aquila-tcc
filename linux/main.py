@@ -3,6 +3,7 @@ warnings.filterwarnings("ignore")
 
 import os
 import sys
+import markdown
 
 # --- SILENCE TERMINAL JUNK ---
 os.environ['PYTHONWARNINGS'] = 'ignore'
@@ -21,9 +22,9 @@ logging.getLogger("langchain").setLevel(logging.ERROR)
 import asyncio
 import threading
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
-                             QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint
-from PyQt6.QtGui import QFont
+                             QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
+from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer
+from PyQt6.QtGui import QFont, QColor
 
 # Rich logging
 from rich.console import Console
@@ -49,7 +50,7 @@ def print_banner():
     
     info_table = Table(show_header=False, border_style="dim")
     info_table.add_row("Versão", "1.0.0-PROTOTYPE")
-    info_table.add_row("Modelo IA", "glm-5.1:cloud (Ollama)")
+    info_table.add_row("Modelo IA", "qwen3-coder-next:cloud (Ollama)")
     info_table.add_row("Desenvolvedor", "Patrick Vagetti")
     info_table.add_row("Ambiente", "Linux (Ubuntu 22.04)")
 
@@ -95,9 +96,34 @@ from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
 
+class VisualFlash(QWidget):
+    """Uma sobreposição branca semi-transparente que pisca na tela durante o print."""
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setStyleSheet("background-color: rgba(255, 255, 255, 120);")
+        self.showFullScreen()
+        QTimer.singleShot(150, self.close)
+
+class ThinkingLabel(QLabel):
+    """Animação de 'pensando' com pontos pulsantes."""
+    def __init__(self, parent=None):
+        super().__init__("🦅 Áquila está processando", parent)
+        self.setStyleSheet("color: #aaa; font-style: italic; font-size: 11px; margin-left: 10px;")
+        self.counter = 0
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update_text)
+        self.timer.start(500)
+
+    def update_text(self):
+        dots = "." * (self.counter % 4)
+        self.setText(f"🦅 Áquila está processando{dots}")
+        self.counter += 1
+
 class AquilaWorker(QThread):
     finished_signal = pyqtSignal(str)
-    
+
     def __init__(self, brain, vision, voice, question):
         super().__init__()
         self.brain = brain
@@ -111,34 +137,8 @@ class AquilaWorker(QThread):
         self.voice.stop()
 
     def run(self):
-        if not self._is_running: return
-        log_event("INFO", f"Processando: '{self.question}'")
-        
-        # 1. Ver a tela (OCR)
-        if not self._is_running: return
-        log_event("INFO", "OCR em andamento...")
-        screen_text = self.vision.get_text_from_screen()
-        
-        # 2. Pensar (Ollama + RAG)
-        if not self._is_running: return
-        log_event("BRAIN", "Consultando cérebro...")
-        response = self.brain.ask(self.question, screen_context=screen_text)
-        
-        # 3. Falar (TTS)
-        if not self._is_running: return
-        log_event("INFO", "Sintetizando resposta...")
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(self.voice.speak(response))
-        except Exception as e:
-            log_event("ERROR", f"Erro na voz: {e}")
-        
-        if self._is_running:
-            log_event("SUCCESS", "Tarefa concluída.")
-            self.finished_signal.emit(response)
-        else:
-            log_event("WARNING", "Tarefa interrompida.")
+        # O método run original será substituído dinamicamente no main.py para suportar o flash
+        pass
 
 class AquilaChat(QMainWindow):
     def __init__(self):
@@ -152,7 +152,7 @@ class AquilaChat(QMainWindow):
     def init_modules(self):
         self.voice = AquilaVoice()
         self.vision = AquilaVision()
-        self.brain = AquilaBrain(model="glm-5.1:cloud")
+        self.brain = AquilaBrain(model="qwen3-coder-next:cloud")
         
         if not os.path.exists("docs"):
             os.makedirs("docs")
@@ -350,18 +350,83 @@ class AquilaChat(QMainWindow):
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
-            self.chat_display.append(f"<br><b>Você:</b> {text}")
+            user_msg = f'<div style="color: #00d4ff; margin-bottom: 5px;"><b>👤 Você:</b> {text}</div>'
+            self.chat_display.append(user_msg)
+            
             self.input_field.clear()
             self.input_field.setEnabled(False)
-            self.chat_display.append(f"<i>Áquila pensando...</i>")
+            
+            # Adiciona animação de pensando
+            self.thinking_widget = ThinkingLabel()
+            self.chat_layout.insertWidget(self.chat_layout.count() - 1, self.thinking_widget)
             
             self.stop_btn.show()
+            
+            # Callback customizado para incluir o efeito de Flash
+            def capture_with_flash():
+                self.flash = VisualFlash()
+                return self.vision.get_image_base64()
+
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
+            # Atualizar a chamada no worker para suportar o flash
+            self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_flash)
+            
             self.worker.finished_signal.connect(self.on_response)
             self.worker.start()
 
+    def worker_run_override(self, worker, flash_callback):
+        if not worker._is_running: return
+        log_event("INFO", f"Processando: '{worker.question}'")
+        
+        screen_text = worker.vision.get_text_from_screen()
+        
+        # O Cérebro decide se precisa de visão
+        response = worker.brain.ask(
+            worker.question, 
+            screen_context=screen_text, 
+            vision_callback=flash_callback
+        )
+        
+        if not worker._is_running: return
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(worker.voice.speak(response))
+        except: pass
+        
+        if worker._is_running:
+            worker.finished_signal.emit(response)
+
     def on_response(self, response):
-        self.chat_display.append(f"<b>Áquila:</b> {response}")
+        # Remove animação de pensando
+        if hasattr(self, 'thinking_widget'):
+            self.thinking_widget.deleteLater()
+            del self.thinking_widget
+
+        # Converte Markdown para HTML
+        html_response = markdown.markdown(response, extensions=['extra', 'codehilite'])
+        
+        # CSS para formatar os blocos de código e listas dentro do chat
+        styled_html = f"""
+        <div style="color: #eee; margin-bottom: 15px;">
+            <b style="color: #0078d4;">🦅 Áquila:</b><br>
+            <div style="margin-top: 5px; line-height: 1.4;">
+                {html_response}
+            </div>
+        </div>
+        """
+        
+        self.chat_display.append(styled_html)
+        
+        # Estilização adicional via CSS do widget para elementos internos do HTML
+        self.chat_display.document().setDefaultStyleSheet("""
+            code { background-color: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
+            pre { background-color: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); }
+            ul, ol { margin-left: 15px; }
+            li { margin-bottom: 5px; }
+            strong { color: #0078d4; }
+        """)
+        
         self.input_field.setEnabled(True)
         self.input_field.setFocus()
         self.stop_btn.hide()

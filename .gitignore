@@ -1,8 +1,33 @@
+# Virtual Environments
+venv/
 .venv/
+myvenv/
+env/
+ENV/
+bin/
+lib/
+lib64/
+share/
+pyvenv.cfg
+
+# Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.Python
+
+# Project Specific
 chroma_db/
 response.mp3
+.env
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Media
 *.zip
 *.mp4
+*.mp3
+*.wav

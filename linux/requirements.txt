@@ -14,7 +14,7 @@ chromadb==1.5.9
 mss==10.2.0
 Pillow
 pytesseract==0.3.13
-numpy==2.4.4
+numpy>=1.24.0
 
 # --- Voice (TTS) ---
 edge-tts==7.2.8

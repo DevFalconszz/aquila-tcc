@@ -56,18 +56,57 @@ class AquilaBrain:
             persist_directory=self.db_path
         )
 
-    def ask(self, question, screen_context=""):
+    def needs_vision(self, question):
+        """Analisa a pergunta do usuário para decidir se precisa de visão."""
+        check_prompt = f"""Analise a pergunta abaixo e responda APENAS 'SIM' se o usuário está perguntando sobre algo que ele está VENDO na tela (imagens, fotos, ícones, cores, layout) ou 'NAO' se for apenas uma dúvida de texto, comando ou conversa geral.
+        
+        Pergunta: "{question}"
+        Resposta:"""
+        
+        try:
+            response = ollama.chat(model=self.model, messages=[
+                {'role': 'user', 'content': check_prompt},
+            ])
+            answer = response['message']['content'].strip().upper()
+            return "SIM" in answer
+        except:
+            return False
+
+    def ask(self, question, screen_context="", vision_callback=None):
         context = ""
+        visual_description = ""
+
+        # 1. Decide se precisa de visão (Intent Analysis)
+        if vision_callback and self.needs_vision(question):
+            print(f"DEBUG: Ativando visão para a pergunta: {question}")
+            image_base64 = vision_callback() # Só tira o print se precisar
+            if image_base64:
+                try:
+                    vision_response = ollama.chat(
+                        model='moondream',
+                        messages=[{
+                            'role': 'user',
+                            'content': 'Descreva detalhadamente esta captura de tela. Identifique elementos de interface, botões, links, campos de texto e o conteúdo principal de janelas abertas ou páginas da web. Se for uma página web, explique a estrutura e o que pode ser clicado para ajudar na navegação.',
+                            'images': [image_base64]
+                        }]
+                    )
+                    visual_description = vision_response['message']['content']
+                except Exception as e:
+                    print(f"Erro na visão moondream: {e}")
+        else:
+            print(f"DEBUG: Processando apenas texto para: {question}")
+
         if self.vector_db:
             docs = self.vector_db.similarity_search(question, k=2)
             context = "\n".join([d.page_content for d in docs])
 
         system_prompt = f"""Você é a Áquila, uma assistente inteligente de suporte ao Linux (Ubuntu).
         Use o contexto da documentação abaixo para responder. 
-        Se houver contexto da tela, use-o para entender o que o usuário está vendo.
+        Se houver contexto da tela ou descrição visual, use-os para entender o que o usuário está vendo.
         
         Contexto Documentação: {context}
         Contexto da Tela (OCR): {screen_context}
+        Descrição Visual da Tela: {visual_description}
         
         Responda de forma curta, didática e em português brasileiro."""
 
