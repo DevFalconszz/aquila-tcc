@@ -1,5 +1,23 @@
-import sys
+import warnings
+warnings.filterwarnings("ignore")
+
 import os
+import sys
+
+# --- SILENCE TERMINAL JUNK ---
+os.environ['PYTHONWARNINGS'] = 'ignore'
+os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
+os.environ['TOKENIZERS_PARALLELISM'] = 'false'
+os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
+os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+
+import logging
+# Suppress warnings at the highest level
+logging.getLogger("transformers").setLevel(logging.ERROR)
+logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+logging.getLogger("langchain").setLevel(logging.ERROR)
+# -----------------------------
+
 import asyncio
 import threading
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
@@ -41,21 +59,34 @@ def print_banner():
 
 def log_event(level, message, data=None):
     time_str = datetime.now().strftime("%H:%M:%S")
-    color = "blue"
-    if level == "INFO": color = "cyan"
-    elif level == "SUCCESS": color = "green"
-    elif level == "WARNING": color = "yellow"
-    elif level == "ERROR": color = "red"
-    elif level == "BRAIN": color = "magenta"
+    symbols = {
+        "INFO": "ℹ ",
+        "SUCCESS": "✔ ",
+        "WARNING": "⚠ ",
+        "ERROR": "✖ ",
+        "BRAIN": "🧠 "
+    }
+    colors = {
+        "INFO": "cyan",
+        "SUCCESS": "green",
+        "WARNING": "yellow",
+        "ERROR": "red",
+        "BRAIN": "magenta"
+    }
+    
+    symbol = symbols.get(level, "• ")
+    color = colors.get(level, "blue")
     
     msg = Text()
     msg.append(f"[{time_str}] ", style="dim")
-    msg.append(f" {level:7} ", style=f"bold white on {color}")
-    msg.append(f" {message}")
+    msg.append(f"{symbol}", style=f"bold {color}")
+    msg.append(f"{message}")
     
     if data:
         console.print(msg)
-        console.print(Panel(str(data), border_style=color, padding=(0, 2)))
+        if isinstance(data, str) and len(data) > 60:
+            data = data[:60] + "..."
+        console.print(f"  [dim]└─[/] [italic dim]{data}[/]")
     else:
         console.print(msg)
 
@@ -73,31 +104,41 @@ class AquilaWorker(QThread):
         self.vision = vision
         self.voice = voice
         self.question = question
+        self._is_running = True
+
+    def stop(self):
+        self._is_running = False
+        self.voice.stop()
 
     def run(self):
-        log_event("INFO", f"Iniciando processamento para: '{self.question}'")
+        if not self._is_running: return
+        log_event("INFO", f"Processando: '{self.question}'")
         
         # 1. Ver a tela (OCR)
-        log_event("INFO", "Capturando e processando tela (OCR)...")
+        if not self._is_running: return
+        log_event("INFO", "OCR em andamento...")
         screen_text = self.vision.get_text_from_screen()
-        if screen_text:
-            log_event("SUCCESS", f"Texto capturado ({len(screen_text)} caracteres)")
-        else:
-            log_event("WARNING", "Nenhum texto detectado na tela.")
         
         # 2. Pensar (Ollama + RAG)
-        log_event("BRAIN", "Consultando cérebro (Ollama + RAG)...")
+        if not self._is_running: return
+        log_event("BRAIN", "Consultando cérebro...")
         response = self.brain.ask(self.question, screen_context=screen_text)
-        log_event("SUCCESS", "Resposta gerada pela IA.")
         
         # 3. Falar (TTS)
-        log_event("INFO", "Sintetizando voz (TTS)...")
+        if not self._is_running: return
+        log_event("INFO", "Sintetizando resposta...")
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        loop.run_until_complete(self.voice.speak(response))
-        log_event("SUCCESS", "Áudio reproduzido.")
+        try:
+            loop.run_until_complete(self.voice.speak(response))
+        except Exception as e:
+            log_event("ERROR", f"Erro na voz: {e}")
         
-        self.finished_signal.emit(response)
+        if self._is_running:
+            log_event("SUCCESS", "Tarefa concluída.")
+            self.finished_signal.emit(response)
+        else:
+            log_event("WARNING", "Tarefa interrompida.")
 
 class AquilaChat(QMainWindow):
     def __init__(self):
@@ -134,17 +175,17 @@ class AquilaChat(QMainWindow):
         self.central_widget.setObjectName("MainWidget")
         self.central_widget.setStyleSheet("""
             #MainWidget {
-                background-color: rgba(30, 30, 30, 245);
-                border-radius: 12px;
-                border: 1px solid #0078d4;
+                background-color: rgba(30, 30, 30, 180);
+                border-radius: 20px;
+                border: 1px solid rgba(0, 120, 212, 100);
                 color: white;
             }
         """)
         self.setCentralWidget(self.central_widget)
         
         self.main_layout = QVBoxLayout(self.central_widget)
-        self.main_layout.setContentsMargins(5, 5, 5, 5)
-        self.main_layout.setSpacing(0)
+        self.main_layout.setContentsMargins(10, 10, 10, 10)
+        self.main_layout.setSpacing(5)
 
         self.title_bar = QWidget()
         self.title_bar.setFixedHeight(35)
@@ -156,25 +197,49 @@ class AquilaChat(QMainWindow):
         self.title_label.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         self.title_label.setStyleSheet("color: #0078d4; border: none;")
         
+        # Botão de Parar (Stop)
+        self.stop_btn = QPushButton("■")
+        self.stop_btn.setFixedSize(25, 25)
+        self.stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stop_btn.setToolTip("Parar resposta atual")
+        self.stop_btn.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 255, 255, 15);
+                color: #ddd;
+                border: none;
+                border-radius: 5px;
+                font-size: 14px;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 170, 0, 80);
+                color: white;
+            }
+        """)
+        self.stop_btn.clicked.connect(self.stop_process)
+        self.stop_btn.hide() # Escondido por padrão
+
         self.close_btn = QPushButton("×")
         self.close_btn.setFixedSize(25, 25)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.setStyleSheet("""
             QPushButton {
-                background-color: transparent;
-                color: #888;
+                background-color: rgba(255, 255, 255, 15);
+                color: #ddd;
                 border: none;
-                font-size: 20px;
-                font-weight: bold;
+                border-radius: 5px;
+                font-size: 18px;
             }
             QPushButton:hover {
-                color: #ff5f56;
+                background-color: rgba(255, 95, 86, 80);
+                color: white;
             }
         """)
-        self.close_btn.clicked.connect(self.close)
+        self.close_btn.clicked.connect(self.exit_app)
 
         self.title_layout.addWidget(self.title_label)
         self.title_layout.addStretch()
+        self.title_layout.addWidget(self.stop_btn)
+        self.title_layout.addSpacing(5)
         self.title_layout.addWidget(self.close_btn)
         
         self.main_layout.addWidget(self.title_bar)
@@ -185,21 +250,31 @@ class AquilaChat(QMainWindow):
         
         self.chat_display = QTextEdit()
         self.chat_display.setReadOnly(True)
-        self.chat_display.setStyleSheet("border: none; background: transparent; font-size: 13px; color: #ddd;")
+        self.chat_display.setStyleSheet("""
+            QTextEdit {
+                border: none; 
+                background-color: rgba(0, 0, 0, 60); 
+                border-radius: 10px;
+                font-size: 13px; 
+                color: #eee;
+                padding: 5px;
+            }
+        """)
         self.chat_layout.addWidget(self.chat_display)
         
         self.input_field = QLineEdit()
         self.input_field.setPlaceholderText("Escreva aqui...")
         self.input_field.setStyleSheet("""
             QLineEdit {
-                background-color: #2a2a2a;
-                border: 1px solid #444;
+                background-color: rgba(255, 255, 255, 20);
+                border: 1px solid rgba(255, 255, 255, 30);
                 padding: 10px;
-                border-radius: 8px;
+                border-radius: 10px;
                 color: white;
             }
             QLineEdit:focus {
-                border: 1px solid #0078d4;
+                border: 1px solid rgba(0, 120, 212, 180);
+                background-color: rgba(255, 255, 255, 30);
             }
         """)
         self.input_field.returnPressed.connect(self.send_message)
@@ -212,6 +287,14 @@ class AquilaChat(QMainWindow):
         self._dragging = False
         self._resizing_edge = None
         self._drag_pos = None
+
+    def exit_app(self):
+        log_event("INFO", "Encerrando sistema...")
+        if hasattr(self, 'worker') and self.worker.isRunning():
+            self.worker.stop()
+            self.worker.wait()
+        QApplication.quit()
+        sys.exit(0)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -227,17 +310,17 @@ class AquilaChat(QMainWindow):
     def mouseMoveEvent(self, event):
         pos = event.position()
         if self._dragging:
-            self.move(event.globalPosition().toPoint() - self._drag_pos)
+            self.move((event.globalPosition().toPoint() - self._drag_pos))
         elif self._resizing_edge == "BR":
             new_size = pos.toPoint()
-            self.resize(max(self.minimumWidth(), new_size.x()), max(self.minimumHeight(), new_size.y()))
+            self.resize(max(self.minimumWidth(), int(new_size.x())), max(self.minimumHeight(), int(new_size.y())))
         elif self._resizing_edge == "BL":
-            diff = pos.x()
+            diff = int(pos.x())
             new_width = self.width() - diff
             if new_width > self.minimumWidth():
                 old_pos = self.pos()
-                self.move(old_pos.x() + diff, old_pos.y())
-                self.resize(new_width, max(self.minimumHeight(), pos.y()))
+                self.move(int(old_pos.x() + diff), int(old_pos.y()))
+                self.resize(new_width, max(self.minimumHeight(), int(pos.y())))
 
         if (pos.x() > self.width() - 15 and pos.y() > self.height() - 15):
             self.setCursor(Qt.CursorShape.SizeFDiagCursor)
@@ -258,6 +341,12 @@ class AquilaChat(QMainWindow):
         y = screen.height() - self.height() - 30
         self.setGeometry(x, y, self.width(), self.height())
 
+    def stop_process(self):
+        if hasattr(self, 'worker') and self.worker.isRunning():
+            log_event("WARNING", "Solicitando interrupção do processo...")
+            self.worker.stop()
+            self.on_response("Processo interrompido.")
+
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
@@ -266,6 +355,7 @@ class AquilaChat(QMainWindow):
             self.input_field.setEnabled(False)
             self.chat_display.append(f"<i>Áquila pensando...</i>")
             
+            self.stop_btn.show()
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             self.worker.finished_signal.connect(self.on_response)
             self.worker.start()
@@ -274,6 +364,7 @@ class AquilaChat(QMainWindow):
         self.chat_display.append(f"<b>Áquila:</b> {response}")
         self.input_field.setEnabled(True)
         self.input_field.setFocus()
+        self.stop_btn.hide()
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)

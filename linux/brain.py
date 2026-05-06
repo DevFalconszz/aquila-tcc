@@ -1,3 +1,5 @@
+import warnings
+warnings.filterwarnings("ignore")
 import ollama
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
@@ -6,6 +8,8 @@ import os
 
 class AquilaBrain:
     def __init__(self, model="llama3"):
+        import warnings
+        warnings.filterwarnings("ignore")
         self.model = model
         # Embeddings leves para CPU
         self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")

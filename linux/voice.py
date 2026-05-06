@@ -9,6 +9,16 @@ class AquilaVoice:
         self.output_file = "response.mp3"
         pygame.mixer.init()
 
+    def stop(self):
+        if pygame.mixer.music.get_busy():
+            pygame.mixer.music.stop()
+        pygame.mixer.music.unload()
+        if os.path.exists(self.output_file):
+            try:
+                os.remove(self.output_file)
+            except:
+                pass
+
     async def speak(self, text):
         communicate = edge_tts.Communicate(text, self.voice)
         await communicate.save(self.output_file)
@@ -19,9 +29,7 @@ class AquilaVoice:
         while pygame.mixer.music.get_busy():
             await asyncio.sleep(0.1)
         
-        pygame.mixer.music.unload()
-        if os.path.exists(self.output_file):
-            os.remove(self.output_file)
+        self.stop()
 
 # Para teste rápido:
 # if __name__ == "__main__":
