@@ -284,6 +284,8 @@ class AquilaChat(QMainWindow):
 
         self.chat_display.append("<b>Áquila:</b> Olá! Como posso ajudar?")
 
+        self.setMouseTracking(True)
+        self.central_widget.setMouseTracking(True)
         self._dragging = False
         self._resizing_edge = None
         self._drag_pos = None
@@ -302,29 +304,36 @@ class AquilaChat(QMainWindow):
             if self.title_bar.underMouse():
                 self._dragging = True
                 self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            elif pos.x() > self.width() - 15 and pos.y() > self.height() - 15:
+            elif pos.x() > self.width() - 20 and pos.y() > self.height() - 20:
                 self._resizing_edge = "BR"
-            elif pos.x() < 15 and pos.y() > self.height() - 15:
+            elif pos.x() < 20 and pos.y() > self.height() - 20:
                 self._resizing_edge = "BL"
+                self._drag_start_pos = event.globalPosition().toPoint()
+                self._drag_start_geo = self.geometry()
 
     def mouseMoveEvent(self, event):
         pos = event.position()
         if self._dragging:
             self.move((event.globalPosition().toPoint() - self._drag_pos))
         elif self._resizing_edge == "BR":
-            new_size = pos.toPoint()
-            self.resize(max(self.minimumWidth(), int(new_size.x())), max(self.minimumHeight(), int(new_size.y())))
+            new_width = max(self.minimumWidth(), int(pos.x()))
+            new_height = max(self.minimumHeight(), int(pos.y()))
+            self.resize(new_width, new_height)
         elif self._resizing_edge == "BL":
-            diff = int(pos.x())
-            new_width = self.width() - diff
-            if new_width > self.minimumWidth():
-                old_pos = self.pos()
-                self.move(int(old_pos.x() + diff), int(old_pos.y()))
-                self.resize(new_width, max(self.minimumHeight(), int(pos.y())))
+            delta = event.globalPosition().toPoint() - self._drag_start_pos
+            new_width = max(self.minimumWidth(), self._drag_start_geo.width() - delta.x())
+            new_height = max(self.minimumHeight(), self._drag_start_geo.height() + delta.y())
+            
+            # Ajustar X apenas se a largura mudar (não atingiu o mínimo)
+            actual_delta_x = self._drag_start_geo.width() - new_width
+            new_x = self._drag_start_geo.x() + actual_delta_x
+            
+            self.setGeometry(new_x, self._drag_start_geo.y(), new_width, new_height)
 
-        if (pos.x() > self.width() - 15 and pos.y() > self.height() - 15):
+        # Update cursor shape based on position
+        if (pos.x() > self.width() - 20 and pos.y() > self.height() - 20):
             self.setCursor(Qt.CursorShape.SizeFDiagCursor)
-        elif (pos.x() < 15 and pos.y() > self.height() - 15):
+        elif (pos.x() < 20 and pos.y() > self.height() - 20):
             self.setCursor(Qt.CursorShape.SizeBDiagCursor)
         elif self.title_bar.underMouse():
             self.setCursor(Qt.CursorShape.SizeAllCursor)
