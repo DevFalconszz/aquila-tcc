@@ -36,7 +36,7 @@ run_task() {
 echo -e "\n${CYAN}[1/4] Configurando Dependências do Sistema${NC}"
 echo -e "${YELLOW}Nota: Pode ser necessária a senha do sudo.${NC}"
 run_task "Atualizando repositórios" "sudo apt update"
-run_task "Instalando pacotes base" "sudo apt install -y python3-pip python3-venv python3-dev libportaudio2 portaudio19-dev libsndfile1 tesseract-ocr tesseract-ocr-por libasound2-dev ffmpeg"
+run_task "Instalando pacotes base" "sudo apt install -y python3-pip python3-venv python3-dev libportaudio2 portaudio19-dev libsndfile1 tesseract-ocr tesseract-ocr-por libasound2-dev ffmpeg libespeak-ng-dev"
 
 # 2. Ambiente Virtual
 echo -e "\n${CYAN}[2/4] Preparando Ambiente Python${NC}"
