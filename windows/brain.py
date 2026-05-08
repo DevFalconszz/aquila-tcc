@@ -100,15 +100,18 @@ class AquilaBrain:
             docs = self.vector_db.similarity_search(question, k=2)
             context = "\n".join([d.page_content for d in docs])
 
-        system_prompt = f"""Você é a Áquila, uma assistente inteligente de suporte ao Linux (Ubuntu).
+        system_prompt = f"""Você é a Áquila, uma assistente inteligente de suporte ao Windows.
         Use o contexto da documentação abaixo para responder. 
         Se houver contexto da tela ou descrição visual, use-os para entender o que o usuário está vendo.
-        
+
         Contexto Documentação: {context}
         Contexto da Tela (OCR): {screen_context}
         Descrição Visual da Tela: {visual_description}
-        
-        Responda de forma curta, didática e em português brasileiro."""
+
+        INSTRUÇÕES IMPORTANTES:
+        - Responda de forma curta, didática e em português brasileiro.
+        - NÃO use emojis em suas respostas, pois o texto será lido por um sintetizador de voz e deve manter a máxima clareza na leitura.
+        - Priorize a precisão técnica e a fluidez do texto."""
 
         try:
             response = ollama.chat(model=self.model, messages=[

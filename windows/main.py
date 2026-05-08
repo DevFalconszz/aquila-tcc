@@ -218,6 +218,26 @@ class AquilaChat(QMainWindow):
         self.stop_btn.clicked.connect(self.stop_process)
         self.stop_btn.hide() # Escondido por padrão
 
+        # Botão de Maximizar/Tela Cheia
+        self.maximize_btn = QPushButton("▢")
+        self.maximize_btn.setFixedSize(25, 25)
+        self.maximize_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.maximize_btn.setToolTip("Alternar Tela Cheia")
+        self.maximize_btn.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 255, 255, 15);
+                color: #ddd;
+                border: none;
+                border-radius: 5px;
+                font-size: 16px;
+            }
+            QPushButton:hover {
+                background-color: rgba(0, 120, 212, 80);
+                color: white;
+            }
+        """)
+        self.maximize_btn.clicked.connect(self.toggle_fullscreen)
+
         self.close_btn = QPushButton("×")
         self.close_btn.setFixedSize(25, 25)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -239,6 +259,8 @@ class AquilaChat(QMainWindow):
         self.title_layout.addWidget(self.title_label)
         self.title_layout.addStretch()
         self.title_layout.addWidget(self.stop_btn)
+        self.title_layout.addSpacing(5)
+        self.title_layout.addWidget(self.maximize_btn)
         self.title_layout.addSpacing(5)
         self.title_layout.addWidget(self.close_btn)
         
@@ -290,6 +312,16 @@ class AquilaChat(QMainWindow):
         self._resizing_edge = None
         self._drag_pos = None
 
+    def toggle_fullscreen(self):
+        if self.isMaximized():
+            self.showNormal()
+            self.maximize_btn.setText("▢")
+            self.central_widget.setStyleSheet(self.central_widget.styleSheet().replace("border-radius: 0px;", "border-radius: 20px;"))
+        else:
+            self.showMaximized()
+            self.maximize_btn.setText("❐")
+            self.central_widget.setStyleSheet(self.central_widget.styleSheet().replace("border-radius: 20px;", "border-radius: 0px;"))
+
     def exit_app(self):
         log_event("INFO", "Encerrando sistema...")
         if hasattr(self, 'worker') and self.worker.isRunning():
@@ -314,6 +346,10 @@ class AquilaChat(QMainWindow):
     def mouseMoveEvent(self, event):
         pos = event.position()
         if self._dragging:
+            if self.isMaximized():
+                self.toggle_fullscreen()
+                # Ajustar drag_pos para que o mouse continue no lugar certo
+                self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self.move((event.globalPosition().toPoint() - self._drag_pos))
         elif self._resizing_edge == "BR":
             new_width = max(self.minimumWidth(), int(pos.x()))

@@ -108,7 +108,10 @@ class AquilaBrain:
         Contexto da Tela (OCR): {screen_context}
         Descrição Visual da Tela: {visual_description}
         
-        Responda de forma curta, didática e em português brasileiro."""
+        INSTRUÇÕES IMPORTANTES:
+        - Responda de forma curta, didática e em português brasileiro.
+        - NÃO use emojis em suas respostas, pois o texto será lido por um sintetizador de voz e deve manter a máxima clareza na leitura.
+        - Priorize a precisão técnica e a fluidez do texto."""
 
         try:
             response = ollama.chat(model=self.model, messages=[
