@@ -6,8 +6,9 @@ import tempfile
 import wave
 
 def test_piper_female():
-    model_path = "/home/devfalconsz/aquila-tcc/linux/dii_pt-BR.onnx"
-    config_path = "/home/devfalconsz/aquila-tcc/linux/dii_pt-BR.onnx.json"
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    model_path = os.path.join(base_dir, "dii_pt-BR.onnx")
+    config_path = os.path.join(base_dir, "dii_pt-BR.onnx.json")
     
     if not os.path.exists(model_path):
         print(f"Erro: Modelo não encontrado em {model_path}")

@@ -9,8 +9,10 @@ from piper import PiperVoice
 
 class AquilaVoice:
     def __init__(self):
-        self.model_path = "/home/devfalconsz/aquila-tcc/linux/dii_pt-BR.onnx"
-        self.config_path = "/home/devfalconsz/aquila-tcc/linux/dii_pt-BR.onnx.json"
+        # Obtém o diretório onde o voice.py está localizado
+        self.base_dir = os.path.dirname(os.path.abspath(__file__))
+        self.model_path = os.path.join(self.base_dir, "dii_pt-BR.onnx")
+        self.config_path = os.path.join(self.base_dir, "dii_pt-BR.onnx.json")
         self.is_speaking = False
         
         # Carrega o modelo Piper
@@ -57,6 +59,7 @@ class AquilaVoice:
         if not cleaned_text:
             return
 
+        self.is_speaking = True
         print(f"DEBUG: Gerando áudio para: {cleaned_text[:50]}...")
         
         # Usamos mkstemp para garantir um caminho único e seguro
@@ -64,24 +67,28 @@ class AquilaVoice:
         os.close(fd)
 
         try:
-            # 1. Gera o arquivo WAV usando Piper
+            # 1. Gera o arquivo WAV usando Piper (Sincrono)
             with wave.open(temp_path, "wb") as wav_file:
                 wav_file.setnchannels(1)
                 wav_file.setsampwidth(2)
                 wav_file.setframerate(self.voice.config.sample_rate)
                 self.voice.synthesize(cleaned_text, wav_file)
             
-            # 2. Carrega o áudio usando soundfile (muito mais robusto que pygame)
+            # VERIFICAÇÃO DE INTERRUPÇÃO: Se o usuário parou durante a síntese, não toca.
+            if not self.is_speaking:
+                print("DEBUG: Geração de áudio interrompida antes do play.")
+                return
+
+            # 2. Carrega o áudio usando soundfile
             data, fs = sf.read(temp_path)
             
             # 3. Toca o áudio usando sounddevice
-            self.is_speaking = True
             sd.play(data, fs)
             
             # 4. Aguarda o áudio terminar sem travar o loop async
             while sd.get_stream().active:
                 await asyncio.sleep(0.1)
-                if not self.is_speaking: # Caso o processo seja interrompido
+                if not self.is_speaking:
                     sd.stop()
                     break
                 
