@@ -25,6 +25,7 @@ sudo apt install -y \
     python3-dev \
     libportaudio2 \
     portaudio19-dev \
+    libsndfile1 \
     tesseract-ocr \
     tesseract-ocr-por \
     libasound2-dev \
