@@ -1,9 +1,21 @@
 import mss
 import pytesseract
+import os
 from PIL import Image
 import numpy as np
 import io
 import base64
+
+# Configuração do Tesseract para Windows
+if os.name == 'nt':
+    tesseract_paths = [
+        r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+        os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Tesseract-OCR', 'tesseract.exe')
+    ]
+    for path in tesseract_paths:
+        if os.path.exists(path):
+            pytesseract.pytesseract.tesseract_cmd = path
+            break
 
 class AquilaVision:
     def __init__(self):

@@ -97,31 +97,52 @@ from vision import AquilaVision
 from brain import AquilaBrain
 
 class VisualFlash(QWidget):
-    """Uma sobreposição branca semi-transparente que pisca na tela durante o print."""
+    """Uma moldura azul clara que pisca nas bordas da tela para indicar o print."""
     def __init__(self):
         super().__init__()
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint | 
+            Qt.WindowType.WindowStaysOnTopHint | 
+            Qt.WindowType.Tool |
+            Qt.WindowType.WindowTransparentForInput
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setGeometry(QApplication.primaryScreen().geometry())
         
-        self.opacity = 0.8
+        # Pega a geometria total da tela
+        screen_geo = QApplication.primaryScreen().geometry()
+        self.setGeometry(screen_geo)
+        
+        self.opacity = 1.0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.fade_out)
-        self.timer.start(30)
+        self.timer.start(20)
         self.show()
 
     def paintEvent(self, event):
-        from PyQt6.QtGui import QPainter
+        from PyQt6.QtGui import QPainter, QColor, QPen
         painter = QPainter(self)
-        painter.setBrush(QColor(255, 255, 255, int(self.opacity * 255)))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRect(self.rect())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        
+        # Cor Azul Claro com a opacidade atual
+        color = QColor(0, 120, 212, int(self.opacity * 255))
+        
+        # Desenha apenas uma moldura (border) grossa
+        pen = QPen(color)
+        border_width = 15
+        pen.setWidth(border_width)
+        painter.setPen(pen)
+        
+        # Retângulo da moldura ajustado para a espessura da linha
+        rect = self.rect().adjusted(border_width//2, border_width//2, -border_width//2, -border_width//2)
+        painter.drawRect(rect)
 
     def fade_out(self):
-        self.opacity -= 0.1
+        self.opacity -= 0.05
         if self.opacity <= 0:
             self.timer.stop()
+            self.hide() # Esconde antes de fechar
             self.close()
+            self.deleteLater() # Garante a limpeza da memória
         self.update()
 
 class StatusLabel(QLabel):
@@ -421,6 +442,8 @@ class AquilaChat(QMainWindow):
         if hasattr(self, 'worker') and self.worker.isRunning():
             log_event("WARNING", "Solicitando interrupção do processo...")
             self.worker.stop()
+            # Força a limpeza da UI que normalmente aconteceria no finished_signal
+            self.on_response_finished("Processo interrompido pelo usuário.")
             self.on_text_received("Processo interrompido.")
 
     def send_message(self):
@@ -438,10 +461,20 @@ class AquilaChat(QMainWindow):
 
             self.stop_btn.show()
 
-            # Callback customizado para incluir o efeito de Flash
+            # Callback customizado para incluir o efeito de Flash e esconder a janela
             def capture_with_flash():
+                # 1. Esconde a janela para não aparecer no print
+                self.hide()
+                # Pequena pausa para garantir que o Windows processe o 'hide'
+                QApplication.processEvents()
+                
+                # 2. Tira o print e executa o flash
                 self.flash = VisualFlash()
-                return self.vision.get_image_base64()
+                img_base64 = self.vision.get_image_base64()
+                
+                # 3. Mostra a janela novamente
+                self.show()
+                return img_base64
 
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             # Atualizar a chamada no worker para suportar o flash

@@ -5,6 +5,7 @@ from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import os
+import pygetwindow as gw
 
 class AquilaBrain:
     def __init__(self, model="llama3"):
@@ -56,9 +57,19 @@ class AquilaBrain:
             persist_directory=self.db_path
         )
 
+    def get_active_window_context(self):
+        """Retorna o título da janela ativa para dar contexto imediato."""
+        try:
+            window = gw.getActiveWindow()
+            if window:
+                return f"Janela ativa atual: {window.title}"
+            return "Nenhuma janela ativa detectada."
+        except:
+            return "Não foi possível obter a janela ativa."
+
     def needs_vision(self, question):
         """Analisa a pergunta do usuário para decidir se precisa de visão."""
-        check_prompt = f"""Analise a pergunta abaixo e responda APENAS 'SIM' se o usuário está perguntando sobre algo que ele está VENDO na tela (imagens, fotos, ícones, cores, layout) ou 'NAO' se for apenas uma dúvida de texto, comando ou conversa geral.
+        check_prompt = f"""Analise a pergunta e responda APENAS 'SIM' se o usuário pede para descrever, identificar ou analisar algo que ele está VENDO (cores, pessoas, janelas, imagens, ícones). Responda 'NAO' para perguntas gerais ou de texto.
         
         Pergunta: "{question}"
         Resposta:"""
@@ -75,43 +86,46 @@ class AquilaBrain:
     def ask(self, question, screen_context="", vision_callback=None):
         context = ""
         visual_description = ""
+        active_window = self.get_active_window_context()
 
         # 1. Decide se precisa de visão (Intent Analysis)
         if vision_callback and self.needs_vision(question):
-            print(f"DEBUG: Ativando visão para a pergunta: {question}")
-            image_base64 = vision_callback() # Só tira o print se precisar
+            print(f"DEBUG: Ativando visão para: {question}")
+            image_base64 = vision_callback() 
             if image_base64:
                 try:
+                    # Prompt otimizado: Curto, focado e descritivo
+                    vision_prompt = "Descreva esta imagem de forma objetiva. Se houver pessoas, descreva suas características e ações. Se for uma interface, identifique os elementos principais. Seja conciso."
+                    
                     vision_response = ollama.chat(
                         model='moondream',
                         messages=[{
                             'role': 'user',
-                            'content': 'Descreva detalhadamente esta captura de tela. Identifique elementos de interface, botões, links, campos de texto e o conteúdo principal de janelas abertas ou páginas da web. Se for uma página web, explique a estrutura e o que pode ser clicado para ajudar na navegação.',
+                            'content': vision_prompt,
                             'images': [image_base64]
                         }]
                     )
                     visual_description = vision_response['message']['content']
                 except Exception as e:
                     print(f"Erro na visão moondream: {e}")
-        else:
-            print(f"DEBUG: Processando apenas texto para: {question}")
 
         if self.vector_db:
             docs = self.vector_db.similarity_search(question, k=2)
             context = "\n".join([d.page_content for d in docs])
 
-        system_prompt = f"""Você é a Áquila, uma assistente inteligente de suporte ao Windows.
-        Use o contexto da documentação abaixo para responder. 
-        Se houver contexto da tela ou descrição visual, use-os para entender o que o usuário está vendo.
+        system_prompt = f"""Você é a Áquila, assistente de suporte inteligente.
+        
+        CONTEXTO ATUAL DO SISTEMA:
+        - {active_window}
+        - Texto extraído da tela (OCR): {screen_context}
+        - Descrição visual (IA de visão): {visual_description}
+        - Base de conhecimento: {context}
 
-        Contexto Documentação: {context}
-        Contexto da Tela (OCR): {screen_context}
-        Descrição Visual da Tela: {visual_description}
-
-        INSTRUÇÕES IMPORTANTES:
-        - Responda de forma curta, didática e em português brasileiro.
-        - NÃO use emojis em suas respostas, pois o texto será lido por um sintetizador de voz e deve manter a máxima clareza na leitura.
-        - Priorize a precisão técnica e a fluidez do texto."""
+        INSTRUÇÕES:
+        - Use a 'Descrição visual' para responder perguntas sobre o que o usuário vê (ex: descrever pessoas, artes, ícones).
+        - Use a 'Janela ativa' para saber em qual programa o usuário está.
+        - Responda em português brasileiro, de forma direta e sem emojis.
+        - Se o usuário perguntar sobre algo visual e a descrição estiver disponível, seja detalhista nessa parte."""
 
         try:
             response = ollama.chat(model=self.model, messages=[
