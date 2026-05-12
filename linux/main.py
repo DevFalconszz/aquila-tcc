@@ -23,7 +23,7 @@ import asyncio
 import threading
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
 from PyQt6.QtGui import QFont, QColor, QImage, QPixmap
 import base64
 import io
@@ -99,15 +99,17 @@ from vision import AquilaVision
 from brain import AquilaBrain
 
 class CaptureNotification(QWidget):
-    """Um popup moderno que mostra uma prévia da tela capturada no centro-direito."""
+    """Um popup moderno que aparece no canto superior esquerdo e desliza para baixo ao sumir."""
     def __init__(self, pil_image):
         super().__init__()
+        # Removendo X11BypassWindowManagerHint por enquanto para ver se o gerenciador de janelas padrão resolve
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint | 
             Qt.WindowType.WindowStaysOnTopHint | 
             Qt.WindowType.Tool
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # Desativando transparência de fundo temporariamente para debug (garantir que vemos algo)
+        # self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
@@ -116,7 +118,7 @@ class CaptureNotification(QWidget):
         self.container = QFrame()
         self.container.setStyleSheet("""
             QFrame {
-                background-color: rgba(20, 20, 20, 230);
+                background-color: #141414;
                 border: 2px solid #0078d4;
                 border-radius: 12px;
             }
@@ -143,31 +145,42 @@ class CaptureNotification(QWidget):
         
         layout.addWidget(self.container)
         
-        screen = QApplication.primaryScreen().geometry()
+        # Posicionamento inicial: Canto superior esquerdo
         self.adjustSize()
-        x = screen.width() - self.width() - 40
-        y = (screen.height() - self.height()) // 2
-        self.move(x, y)
+        self.target_x = 20
+        self.target_y = 20
+        self.move(self.target_x, self.target_y)
         
-        self.opacity = 1.0
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.fade_out)
-        
-        self.display_timer = QTimer(self)
-        self.display_timer.setSingleShot(True)
-        self.display_timer.timeout.connect(lambda: self.timer.start(30))
-        self.display_timer.start(2500)
-        
+        log_event("INFO", f"Popup criado. Dimensões: {self.width()}x{self.height()} em ({self.x()}, {self.y()})")
+
+        self.setWindowOpacity(1.0) # Forçando opacidade total para teste
         self.show()
         self.raise_()
+        
+        # Timer para iniciar a saída
+        self.exit_timer = QTimer(self)
+        self.exit_timer.setSingleShot(True)
+        self.exit_timer.timeout.connect(self.start_exit_animation)
+        self.exit_timer.start(3000) # 3 segundos
 
-    def fade_out(self):
-        self.opacity -= 0.08
-        if self.opacity <= 0:
-            self.timer.stop()
-            self.close()
-        else:
-            self.setWindowOpacity(self.opacity)
+    def start_exit_animation(self):
+        self.anim_group = QParallelAnimationGroup()
+        
+        self.slide_anim = QPropertyAnimation(self, b"pos")
+        self.slide_anim.setDuration(1000)
+        self.slide_anim.setStartValue(self.pos())
+        self.slide_anim.setEndValue(QPoint(self.x(), self.y() + 100))
+        self.slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        
+        self.fade_out_anim = QPropertyAnimation(self, b"windowOpacity")
+        self.fade_out_anim.setDuration(1000)
+        self.fade_out_anim.setStartValue(1.0)
+        self.fade_out_anim.setEndValue(0.0)
+        
+        self.anim_group.addAnimation(self.slide_anim)
+        self.anim_group.addAnimation(self.fade_out_anim)
+        self.anim_group.finished.connect(self.close)
+        self.anim_group.start()
 
 class StatusLabel(QLabel):
     def __init__(self):
@@ -487,7 +500,15 @@ class AquilaChat(QMainWindow):
             # Callback customizado para incluir o popup de prévia
             def capture_with_preview():
                 img = self.vision.capture_screen()
-                self.notification = CaptureNotification(img)
+                
+                # Usar invokeMethod para criar a notificação na thread principal da UI
+                QMetaObject.invokeMethod(self, "_show_notification", 
+                                        Qt.ConnectionType.QueuedConnection,
+                                        # Passamos a imagem como argumento através de uma lambda ou método auxiliar
+                                        # Mas como QMetaObject.invokeMethod com argumentos é complexo em Python,
+                                        # vamos apenas salvar a imagem e chamar o método
+                                        )
+                self._last_img = img # Salva para o método acessar
                 
                 # Prepara o base64 para o cérebro
                 img.thumbnail((1024, 1024))
@@ -503,6 +524,11 @@ class AquilaChat(QMainWindow):
             self.worker.speech_started_signal.connect(self.on_speech_started)
             self.worker.finished_signal.connect(self.on_response_finished)
             self.worker.start()
+
+    @pyqtSlot()
+    def _show_notification(self):
+        if hasattr(self, '_last_img'):
+            self.notification = CaptureNotification(self._last_img)
 
     def worker_run_override(self, worker, flash_callback):
         if not worker._is_running: return

@@ -1,49 +1,120 @@
-```text
-    █████╗  ██████╗ ██╗   ██╗██╗██╗      █████╗     ██╗ █████╗ 
-   ██╔══██╗██╔═══██╗██║   ██║██║██║     ██╔══██╗    ██║██╔══██╗
-   ███████║██║   ██║██║   ██║██║██║     ███████║    ██║███████║
-   ██╔══██║██║▄▄ ██║██║   ██║██║██║     ██╔══██║    ██║██╔══██║
-   ██║  ██║╚██████╔╝╚██████╔╝██║███████╗██║  ██║    ██║██║  ██║
-   ╚═╝  ╚═╝ ╚══▀▀═╝  ╚═════╝ ╚═╝╚══════╝╚═╝  ╚═╝    ╚═╝╚═╝  ╚═╝
-```
+<p align="center">
+  <img src="aquila-logo.svg" alt="Áquila IA Logo" width="300">
+</p>
 
-# Áquila IA - Assistente Inteligente Multiplataforma
+# 🦅 IA Áquila — Assistente Inteligente de Suporte ao Sistema
 
-A **Áquila IA** é uma assistente virtual inteligente multiplataforma, projetada para oferecer suporte avançado tanto em ambientes **Linux (Ubuntu)** quanto **Windows**. O projeto atua em duas frentes distintas, otimizando a experiência do usuário de acordo com o sistema operacional utilizado.
+![Python](https://img.shields.io/badge/Python-3.10+-blue?style=for-the-badge&logo=python&logoColor=white)
+![PyQt6](https://img.shields.io/badge/PyQt6-UI-green?style=for-the-badge&logo=qt&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-Local_AI-orange?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Em_Desenvolvimento-yellow?style=for-the-badge)
 
-## 🚀 Funcionalidades Multiplataforma
-
-- **Inteligência Híbrida:** Utiliza o `qwen3-coder-next:cloud` para raciocínio lógico e o `moondream` para análise visual (OCR + Visão).
-- **Análise de Intenção:** Detecta automaticamente se o usuário precisa de ajuda visual ou apenas textual, economizando recursos.
-- **Feedback Visual Dinâmico:** Efeito de flash na tela ao capturar imagens para análise.
-- **Interface Moderna:** UI em PyQt6 com suporte a renderização de Markdown e animações de processamento.
-- **RAG Local:** Base de conhecimento personalizada via arquivos em `docs/`.
-
-## 🛠️ Requisitos do Sistema
-
-- **Ollama:** Servidor local rodando.
-- **Tesseract OCR:** Instalado e configurado no PATH do sistema.
-- **Python 3.10+**.
-
-### Instalação rápida:
-- **Linux:** `sudo apt install tesseract-ocr tesseract-ocr-por`
-- **Windows:** Instalar via executável do Tesseract e adicionar ao PATH.
-
-## ⚙️ Estrutura do Projeto
-
-O repositório está organizado em duas frentes principais:
-
-- `/linux`: Ambiente otimizado para distribuições baseadas em Ubuntu/Debian.
-- `/windows`: Versão adaptada para o ecossistema Windows (Caminhos de arquivos, TTS nativo opcional, etc).
-
-## 🏃 Como Rodar (Geral)
-
-1. **Escolha sua plataforma:** `cd linux` ou `cd windows`.
-2. **Crie seu ambiente virtual:** `python -m venv venv`.
-3. **Instale as dependências:** `pip install -r requirements.txt`.
-4. **Execute:** `python main.py`.
+A **IA Áquila** é uma assistente virtual de suporte técnico inteligente, desenvolvida como projeto de TCC. Seu objetivo é facilitar a inclusão digital e o suporte a sistemas operacionais (Linux/Windows) através de uma interface humana, contextualizada e multimodal.
 
 ---
-**Desenvolvedor:** Patrick Vagetti  
-**Versão:** 1.0.0-PROTOTYPE  
-**Frentes:** Linux & Windows
+
+## 🌟 Diferenciais e Funcionalidades
+
+- **🧠 RAG (Retrieval-Augmented Generation):** Respostas precisas baseadas em documentação técnica real, utilizando busca vetorial com ChromaDB.
+- **👁️ Visão Computacional Multimodal:** A Áquila "vê" o que você vê. Ela captura sua tela, analisa o layout, ícones e erros usando o modelo **Moondream**.
+- **🎙️ Interface por Voz:** Respostas sintetizadas por voz (TTS) para uma interação mais natural e acessível.
+- **🎨 UX Fluida e Moderna:** Interface flutuante construída em PyQt6 com animações de deslizamento e esvanecer (fade-out) para notificações de captura.
+- **🛡️ Privacidade Local:** Processamento de IA via **Ollama**, permitindo execução local com modelos de ponta.
+
+---
+
+## 🛠️ Stack Tecnológica
+
+### **Núcleo de Inteligência**
+- **LLM:** `qwen3-coder-next:cloud` (Ollama)
+- **VLM (Vision):** `moondream` (Ollama)
+- **Orquestração:** LangChain
+- **Embeddings:** HuggingFace (`all-MiniLM-L6-v2`)
+
+### **Interface e Gráficos**
+- **GUI:** PyQt6
+- **Animações:** QPropertyAnimation
+- **Captura:** MSS & Pillow
+
+### **Processamento de Dados**
+- **Banco Vetorial:** ChromaDB
+- **OCR:** PyTesseract
+
+---
+
+## 🚀 Como Executar
+
+### Pré-requisitos
+1. **Python 3.10 ou superior.**
+2. **Ollama instalado** e rodando.
+   ```bash
+   ollama pull qwen2.5-coder # ou o modelo configurado
+   ollama pull moondream
+   ```
+3. **Tesseract OCR** instalado no sistema.
+
+### Instalação (Linux)
+
+1. Clone o repositório:
+   ```bash
+   git clone https://github.com/DevFalconszz/aquila-tcc.git
+   cd aquila-tcc
+   ```
+2. Execute o script de setup:
+   ```bash
+   cd linux
+   chmod +x setup.sh
+   ./setup.sh
+   ```
+3. Inicie a Áquila:
+   ```bash
+   python main.py
+   ```
+
+### Instalação (Windows)
+
+1. Navegue até a pasta `windows`:
+   ```cmd
+   cd windows
+   setup.bat
+   ```
+2. Inicie a Áquila:
+   ```cmd
+   start.bat
+   ```
+
+---
+
+## 📂 Estrutura do Projeto
+
+```text
+├── linux/               # Versão otimizada para ambientes Linux
+│   ├── brain.py        # Lógica de IA e RAG
+│   ├── vision.py       # Captura e interpretação de tela
+│   ├── voice.py        # Síntese de voz
+│   └── main.py         # Interface PyQt6 e orquestração
+├── windows/             # Versão compatibilizada para Windows
+├── docs/                # Base de conhecimento (.txt/.md) para o RAG
+└── chroma_db/           # Banco vetorial persistente
+```
+
+---
+
+## 🤝 Contribuição
+
+Este é um projeto acadêmico de TCC. Sugestões e feedbacks são bem-vindos!
+
+1. Faça um **Fork** do projeto.
+2. Crie uma **Branch** para sua modificação (`git checkout -b feature/nova-funcionalidade`).
+3. Faça o **Commit** (`git commit -m 'Add: nova funcionalidade'`).
+4. **Push** para a Branch (`git push origin feature/nova-funcionalidade`).
+5. Abra um **Pull Request**.
+
+---
+
+## 📄 Licença
+
+Distribuído sob a licença MIT. Veja `LICENSE` para mais informações.
+
+---
+<p align="center">Desenvolvido com ❤️ por <b>Patrick Vagetti</b></p>
