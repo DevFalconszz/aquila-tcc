@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="aquila-logo.svg" alt="Áquila IA Logo" width="300">
+  <img src="IMAGE.png" alt="Áquila IA Logo" width="400">
 </p>
 
-# 🦅 IA Áquila — Assistente Inteligente de Suporte ao Sistema
+# Áquila — Assistente Inteligente de Suporte
 
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=for-the-badge&logo=python&logoColor=white)
 ![PyQt6](https://img.shields.io/badge/PyQt6-UI-green?style=for-the-badge&logo=qt&logoColor=white)
