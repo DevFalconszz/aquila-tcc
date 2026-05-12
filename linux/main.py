@@ -24,7 +24,9 @@ import threading
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
 from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer
-from PyQt6.QtGui import QFont, QColor
+from PyQt6.QtGui import QFont, QColor, QImage, QPixmap
+import base64
+import io
 
 # Rich logging
 from rich.console import Console
@@ -96,33 +98,76 @@ from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
 
-class VisualFlash(QWidget):
-    """Uma sobreposição branca semi-transparente que pisca na tela durante o print."""
-    def __init__(self):
+class CaptureNotification(QWidget):
+    """Um popup moderno que mostra uma prévia da tela capturada no centro-direito."""
+    def __init__(self, pil_image):
         super().__init__()
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint | 
+            Qt.WindowType.WindowStaysOnTopHint | 
+            Qt.WindowType.Tool
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setGeometry(QApplication.primaryScreen().geometry())
         
-        self.opacity = 0.8
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(layout)
+        
+        self.container = QFrame()
+        self.container.setStyleSheet("""
+            QFrame {
+                background-color: rgba(20, 20, 20, 230);
+                border: 2px solid #0078d4;
+                border-radius: 12px;
+            }
+        """)
+        container_layout = QVBoxLayout(self.container)
+        container_layout.setSpacing(10)
+        container_layout.setContentsMargins(15, 15, 15, 15)
+        
+        self.label = QLabel("📸 Tela Capturada")
+        self.label.setStyleSheet("color: white; font-weight: bold; font-size: 14px; border: none; background: transparent;")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        container_layout.addWidget(self.label)
+        
+        # Converte PIL Image para QPixmap
+        img_data = pil_image.convert("RGBA").tobytes("raw", "RGBA")
+        qimg = QImage(img_data, pil_image.width, pil_image.height, QImage.Format.Format_RGBA8888)
+        pixmap = QPixmap.fromImage(qimg)
+        
+        self.preview = QLabel()
+        self.preview.setPixmap(pixmap.scaled(240, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self.preview.setStyleSheet("border: 1px solid #444; border-radius: 6px; background: transparent;")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        container_layout.addWidget(self.preview)
+        
+        layout.addWidget(self.container)
+        
+        screen = QApplication.primaryScreen().geometry()
+        self.adjustSize()
+        x = screen.width() - self.width() - 40
+        y = (screen.height() - self.height()) // 2
+        self.move(x, y)
+        
+        self.opacity = 1.0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.fade_out)
-        self.timer.start(30)
+        
+        self.display_timer = QTimer(self)
+        self.display_timer.setSingleShot(True)
+        self.display_timer.timeout.connect(lambda: self.timer.start(30))
+        self.display_timer.start(2500)
+        
         self.show()
-
-    def paintEvent(self, event):
-        from PyQt6.QtGui import QPainter
-        painter = QPainter(self)
-        painter.setBrush(QColor(255, 255, 255, int(self.opacity * 255)))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRect(self.rect())
+        self.raise_()
 
     def fade_out(self):
-        self.opacity -= 0.1
+        self.opacity -= 0.08
         if self.opacity <= 0:
             self.timer.stop()
             self.close()
-        self.update()
+        else:
+            self.setWindowOpacity(self.opacity)
 
 class StatusLabel(QLabel):
     def __init__(self):
@@ -421,7 +466,8 @@ class AquilaChat(QMainWindow):
         if hasattr(self, 'worker') and self.worker.isRunning():
             log_event("WARNING", "Solicitando interrupção do processo...")
             self.worker.stop()
-            self.on_text_received("Processo interrompido.")
+            # Chama on_response_finished para limpar UI e reativar input
+            self.on_response_finished("Processo interrompido.")
 
     def send_message(self):
         text = self.input_field.text().strip()
@@ -438,14 +484,20 @@ class AquilaChat(QMainWindow):
 
             self.stop_btn.show()
 
-            # Callback customizado para incluir o efeito de Flash
-            def capture_with_flash():
-                self.flash = VisualFlash()
-                return self.vision.get_image_base64()
+            # Callback customizado para incluir o popup de prévia
+            def capture_with_preview():
+                img = self.vision.capture_screen()
+                self.notification = CaptureNotification(img)
+                
+                # Prepara o base64 para o cérebro
+                img.thumbnail((1024, 1024))
+                buffered = io.BytesIO()
+                img.save(buffered, format="JPEG", quality=85)
+                return base64.b64encode(buffered.getvalue()).decode('utf-8')
 
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             # Atualizar a chamada no worker para suportar o flash
-            self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_flash)
+            self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_preview)
 
             self.worker.text_received_signal.connect(self.on_text_received)
             self.worker.speech_started_signal.connect(self.on_speech_started)
