@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="IMAGE.png" alt="Áquila IA Logo" width="400">
+  <img src="IMAGE.png" alt="Áquila IA Logo" width="250">
 </p>
 
 # Áquila — Assistente Inteligente de Suporte
