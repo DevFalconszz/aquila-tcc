@@ -2,7 +2,9 @@
   <img src="IMAGE.png" alt="Áquila IA Logo" width="250">
 </p>
 
-# Áquila — Assistente Inteligente de Suporte
+<div align="center">
+<h1>Áquila — Assistente Inteligente de Suporte</h1>
+</div>
 
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=for-the-badge&logo=python&logoColor=white)
 ![PyQt6](https://img.shields.io/badge/PyQt6-UI-green?style=for-the-badge&logo=qt&logoColor=white)
