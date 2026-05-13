@@ -1,20 +1,24 @@
 import warnings
-warnings.filterwarnings("ignore")
-import ollama
-from langchain_community.vectorstores import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+import logging
 import os
+
+# Suprimir avisos residuais de inicialização
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+import ollama
+from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from web import AquilaWeb
 
 class AquilaBrain:
     def __init__(self, model="llama3"):
-        import warnings
-        warnings.filterwarnings("ignore")
         self.model = model
-        # Embeddings leves para CPU
+        # Embeddings leves para CPU usando a nova biblioteca
         self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
         self.db_path = "./chroma_db"
         self.vector_db = None
+        self.web = AquilaWeb()
         self.init_db()
 
     def init_db(self):
@@ -72,14 +76,45 @@ class AquilaBrain:
         except:
             return False
 
+    def needs_web(self, question, screen_context=""):
+        """Decide se a pergunta exige busca na web ou scrap de algum site visível."""
+        check_prompt = f"""Analise a pergunta e o contexto da tela (OCR).
+        Determine se o usuário quer saber sobre algo que exige dados externos.
+
+        REGRAS:
+        - Responda 'SCRAP' se ele menciona "este projeto", "este site", "essa página" ou se houver uma URL clara no texto ou no OCR.
+        - Responda 'WEB' se ele pedir notícias, tutoriais externos, versões de software ou informações que não estão no computador.
+        - Responda 'NAO' se for uma dúvida simples de Linux, comandos básicos ou saudação.
+
+        Pergunta: "{question}"
+        Contexto da Tela (OCR): "{screen_context[:800]}..."
+        Resposta (Apenas WEB, SCRAP ou NAO):"""
+
+        try:
+            response = ollama.chat(model=self.model, messages=[
+                {'role': 'user', 'content': check_prompt},
+            ])
+            answer = response['message']['content'].strip().upper()
+            print(f"DEBUG: Intent Web detectada: {answer}")
+            if "SCRAP" in answer: return "SCRAP"
+            if "WEB" in answer: return "WEB"
+            return "NAO"
+        except Exception as e:
+            print(f"DEBUG: Erro ao decidir intenção web: {e}")
+            return "NAO"
+
     def ask(self, question, screen_context="", vision_callback=None):
         context = ""
         visual_description = ""
+        web_context = ""
 
-        # 1. Decide se precisa de visão (Intent Analysis)
+        # 1. Decide se precisa de Web/Scrap (Movemos para o início para ganhar tempo ou processar em paralelo)
+        web_intent = self.needs_web(question, screen_context)
+        
+        # 2. Decide se precisa de visão (Intent Analysis)
         if vision_callback and self.needs_vision(question):
             print(f"DEBUG: Ativando visão para a pergunta: {question}")
-            image_base64 = vision_callback() # Só tira o print se precisar
+            image_base64 = vision_callback()
             if image_base64:
                 try:
                     vision_response = ollama.chat(
@@ -94,25 +129,45 @@ class AquilaBrain:
                 except Exception as e:
                     print(f"Erro na visão moondream: {e}")
         else:
-            print(f"DEBUG: Processando apenas texto para: {question}")
+            print(f"DEBUG: Processando apenas texto para visão: {question}")
+
+        # 3. Executa a ação Web se necessário
+        if web_intent == "WEB":
+            print(f"DEBUG: Realizando busca web para: {question}")
+            search_results = self.web.search(question)
+            web_context = "Resultados da busca web:\n" + "\n".join([f"- {r['title']}: {r['body']} ({r['href']})" for r in search_results])
+        elif web_intent == "SCRAP":
+            urls = self.web.extract_urls(question + " " + screen_context)
+            if urls:
+                target_url = urls[0]
+                print(f"DEBUG: Realizando scrap do site: {target_url}")
+                scraped_content = self.web.scrape(target_url)
+                web_context = f"Conteúdo extraído do site {target_url}:\n{scraped_content}"
+            else:
+                print("DEBUG: Intenção SCRAP detectada, mas nenhuma URL encontrada. Fazendo busca fallback.")
+                search_results = self.web.search(question)
+                web_context = "Não encontrei uma URL clara, mas aqui estão resultados da busca sobre o que você perguntou:\n" + \
+                              "\n".join([f"- {r['title']}: {r['body']} ({r['href']})" for r in search_results])
 
         if self.vector_db:
             docs = self.vector_db.similarity_search(question, k=2)
             context = "\n".join([d.page_content for d in docs])
 
         system_prompt = f"""Você é a Áquila, uma assistente inteligente de suporte ao Linux (Ubuntu).
-        Use o contexto da documentação abaixo para responder. 
+        Use o contexto da documentação abaixo para responder.
         Se houver contexto da tela ou descrição visual, use-os para entender o que o usuário está vendo.
-        
+
         Contexto Documentação: {context}
         Contexto da Tela (OCR): {screen_context}
         Descrição Visual da Tela: {visual_description}
-        
-        INSTRUÇÕES IMPORTANTES:
-        - Responda de forma curta, didática e em português brasileiro.
-        - NÃO use emojis em suas respostas, pois o texto será lido por um sintetizador de voz e deve manter a máxima clareza na leitura.
-        - Priorize a precisão técnica e a fluidez do texto."""
+        Contexto da Internet/Site: {web_context}
 
+        INSTRUÇÕES IMPORTANTES:
+        - Responda de forma DIRETA, curta e didática em português brasileiro.
+        - Evite introduções vazias como "Claro", "Entendi", "Na tela vejo..." ou "Com base na imagem". Vá direto à resposta ou instrução.
+        - Se estiver analisando um site, use as informações extraídas para ser preciso.
+        - NÃO use emojis em suas respostas.
+        - Priorize a precisão técnica e a fluidez do texto."""
         try:
             response = ollama.chat(model=self.model, messages=[
                 {'role': 'system', 'content': system_prompt},

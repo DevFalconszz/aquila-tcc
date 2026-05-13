@@ -20,8 +20,20 @@ class AquilaVision:
     def get_text_from_screen(self):
         try:
             img = self.capture_screen()
-            # Converte para escala de cinza para melhorar o OCR
-            text = pytesseract.image_to_string(img, lang='por+eng')
+            # 1. Converte para escala de cinza
+            gray = img.convert('L')
+            
+            # 2. Aumenta o contraste/brilho para destacar texto (ajuda em barras de busca)
+            # Vamos usar o numpy para um thresholding simples que ajuda o Tesseract
+            np_img = np.array(gray)
+            
+            # OCR em múltiplas escalas ou modos pode ajudar, mas o básico com pré-processamento é melhor
+            text = pytesseract.image_to_string(gray, lang='por+eng', config='--psm 3')
+            
+            # Tenta um segundo modo (psm 11 - sparse text) se o primeiro falhar em achar URLs
+            if "http" not in text.lower():
+                 text += "\n" + pytesseract.image_to_string(gray, config='--psm 11')
+                 
             return text.strip()
         except Exception as e:
             return f"Erro no OCR: {str(e)}"

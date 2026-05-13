@@ -1,32 +1,39 @@
-import warnings
-warnings.filterwarnings("ignore")
-
 import os
 import sys
-import markdown
+import contextlib
 
-# --- SILENCE TERMINAL JUNK ---
-os.environ['PYTHONWARNINGS'] = 'ignore'
-os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
-os.environ['TOKENIZERS_PARALLELISM'] = 'false'
-os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
-os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+# --- SILENCE ALL STARTUP NOISE (Process Level) ---
+with contextlib.redirect_stderr(open(os.devnull, 'w')):
+    import warnings
+    import logging
+    
+    os.environ['PYTHONWARNINGS'] = 'ignore'
+    os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
+    os.environ['TOKENIZERS_PARALLELISM'] = 'false'
+    os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
+    os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+    os.environ['HF_HUB_OFFLINE'] = '0'
+    os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
+    os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
+    os.environ['LANGCHAIN_VERBOSE'] = 'false'
 
-import logging
-# Suppress warnings at the highest level
-logging.getLogger("transformers").setLevel(logging.ERROR)
-logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
-logging.getLogger("langchain").setLevel(logging.ERROR)
-# -----------------------------
-
-import asyncio
-import threading
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
-                             QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
-from PyQt6.QtGui import QFont, QColor, QImage, QPixmap
-import base64
-import io
+    warnings.filterwarnings("ignore")
+    logging.getLogger("transformers").setLevel(logging.ERROR)
+    logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+    logging.getLogger("langchain").setLevel(logging.ERROR)
+    logging.getLogger("chromadb").setLevel(logging.ERROR)
+    
+    # Importar bibliotecas pesadas dentro do silêncio
+    import markdown
+    import asyncio
+    import threading
+    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
+                                 QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
+    from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
+    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap
+    import base64
+    import io
+# ------------------------------------------------
 
 # Rich logging
 from rich.console import Console
@@ -240,14 +247,17 @@ class AquilaChat(QMainWindow):
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
-        self.voice = AquilaVoice()
-        self.vision = AquilaVision()
-        self.brain = AquilaBrain(model="qwen3-coder-next:cloud")
-        
-        if not os.path.exists("docs"):
-            os.makedirs("docs")
-        log_event("INFO", "Carregando base de conhecimento (RAG)...")
-        self.brain.index_documents("docs")
+        # Redirect stderr to devnull to suppress persistent library noise during init
+        import contextlib
+        with contextlib.redirect_stderr(open(os.devnull, 'w')):
+            self.voice = AquilaVoice()
+            self.vision = AquilaVision()
+            self.brain = AquilaBrain(model="qwen3-coder-next:cloud")
+            
+            if not os.path.exists("docs"):
+                os.makedirs("docs")
+            log_event("INFO", "Carregando base de conhecimento (RAG)...")
+            self.brain.index_documents("docs")
 
     def initUI(self):
         self.setWindowFlags(
@@ -371,6 +381,14 @@ class AquilaChat(QMainWindow):
                 padding: 5px;
             }
         """)
+        self.chat_display.document().setDefaultStyleSheet("""
+            p { margin-top: 0px; margin-bottom: 10px; }
+            code { background-color: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
+            pre { background-color: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); }
+            ul, ol { margin-left: 20px; margin-top: 5px; margin-bottom: 5px; }
+            li { margin-bottom: 4px; }
+            strong { color: #0078d4; }
+        """)
         self.chat_layout.addWidget(self.chat_display)
 
         self.input_field = QLineEdit()
@@ -485,7 +503,12 @@ class AquilaChat(QMainWindow):
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
-            user_msg = f'<div style="color: #00d4ff; margin-bottom: 5px;"><b>👤 Você:</b> {text}</div>'
+            user_msg = f"""
+            <div style="margin-bottom: 10px;">
+                <b style="color: #00d4ff;">👤 Você:</b>
+                <div style="margin-top: 4px;">{text}</div>
+            </div>
+            """
             self.chat_display.append(user_msg)
 
             self.input_field.clear()
@@ -564,29 +587,23 @@ class AquilaChat(QMainWindow):
             worker.finished_signal.emit(response)
 
     def on_text_received(self, response):
+        # Limpa espaços em branco extras
+        response = response.strip()
+        
         # Converte Markdown para HTML
         html_response = markdown.markdown(response, extensions=['extra', 'codehilite'])
 
-        # CSS para formatar os blocos de código e listas dentro do chat
+        # HTML estruturado de forma mais limpa
         styled_html = f"""
-        <div style="color: #eee; margin-bottom: 15px;">
-            <b style="color: #0078d4;">🦅 Áquila:</b><br>
-            <div style="margin-top: 5px; line-height: 1.4;">
+        <div style="margin-bottom: 15px;">
+            <b style="color: #0078d4;">🦅 Áquila:</b>
+            <div style="margin-top: 4px;">
                 {html_response}
             </div>
         </div>
         """
 
         self.chat_display.append(styled_html)
-
-        # Estilização adicional via CSS do widget para elementos internos do HTML
-        self.chat_display.document().setDefaultStyleSheet("""
-            code { background-color: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
-            pre { background-color: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); }
-            ul, ol { margin-left: 15px; }
-            li { margin-bottom: 5px; }
-            strong { color: #0078d4; }
-        """)
 
     def on_speech_started(self):
         if hasattr(self, 'status_widget'):

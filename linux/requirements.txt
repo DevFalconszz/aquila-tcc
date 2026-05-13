@@ -21,3 +21,7 @@ edge-tts==7.2.8
 pygame==2.6.1
 sounddevice==0.5.1
 soundfile==0.12.1
+
+# --- Web Search & Scraping ---
+duckduckgo-search==7.3.2
+trafilatura==2.1.0
