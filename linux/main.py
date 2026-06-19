@@ -58,10 +58,13 @@ def print_banner():
     """, style="bold cyan")
     
     info_table = Table(show_header=False, border_style="dim")
-    info_table.add_row("Versão", "1.0.0-PROTOTYPE")
-    info_table.add_row("Modelo IA", "qwen3-coder-next:cloud (Ollama)")
+    info_table.add_row("Versão", "1.1.0")
+    info_table.add_row("Motor", "OpenCode Zen")
+    info_table.add_row("Agente", "Áquila (aquila.md)")
+    info_table.add_row("Voz", "Edge TTS (Thalita)")
+    info_table.add_row("Visão", "EasyOCR + BLIP")
     info_table.add_row("Desenvolvedor", "Patrick Vagetti")
-    info_table.add_row("Ambiente", "Linux (Ubuntu 22.04)")
+    info_table.add_row("Ambiente", "Linux (Ubuntu 26.04)")
 
     console.print(Align.center(banner))
     console.print(Align.center(Panel(info_table, title="[bold white]SISTEMA INICIALIZADO[/]", border_style="blue", expand=False)))
@@ -252,7 +255,7 @@ class AquilaChat(QMainWindow):
         with contextlib.redirect_stderr(open(os.devnull, 'w')):
             self.voice = AquilaVoice()
             self.vision = AquilaVision()
-            self.brain = AquilaBrain(model="qwen3-coder-next:cloud")
+            self.brain = AquilaBrain()
             
             if not os.path.exists("docs"):
                 os.makedirs("docs")

@@ -1,41 +1,61 @@
 import warnings
-warnings.filterwarnings("ignore")
-import ollama
-from langchain_community.vectorstores import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 import os
-import pygetwindow as gw
+import subprocess
+import json
+import tempfile
+import base64
+
+warnings.filterwarnings("ignore")
+
+try:
+    from langchain_community.vectorstores import Chroma
+    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+    import pygetwindow as gw
+    _HAS_RAG = True
+except ImportError:
+    _HAS_RAG = False
+    gw = None
 
 class AquilaBrain:
-    def __init__(self, model="llama3"):
-        import warnings
-        warnings.filterwarnings("ignore")
+    def __init__(self, model="llama3", use_moondream_fallback=True):
         self.model = model
-        # Embeddings leves para CPU
-        self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+        self.use_moondream_fallback = use_moondream_fallback
         self.db_path = "./chroma_db"
         self.vector_db = None
-        self.init_db()
+        self._ollama_available = False
+        if use_moondream_fallback:
+            try:
+                import ollama
+                ollama.chat(model='moondream', messages=[{'role': 'user', 'content': 'test'}])
+                self._ollama_available = True
+            except Exception:
+                pass
+        if _HAS_RAG:
+            try:
+                self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+                self.init_db()
+            except Exception:
+                pass
 
     def init_db(self):
         if os.path.exists(self.db_path):
-            self.vector_db = Chroma(persist_directory=self.db_path, embedding_function=self.embeddings)
-        else:
-            # Se não houver banco, ele será criado ao indexar docs
-            pass
+            try:
+                self.vector_db = Chroma(persist_directory=self.db_path, embedding_function=self.embeddings)
+            except Exception:
+                pass
 
     def index_documents(self, docs_path):
+        if not _HAS_RAG:
+            return
         if not os.path.exists(docs_path):
             os.makedirs(docs_path)
-        
-        # Garante que tenha pelo menos um arquivo se a pasta estiver vazia
+
         if not os.listdir(docs_path):
             with open(os.path.join(docs_path, "linux_tips.txt"), "w") as f:
                 f.write("Para atualizar o Ubuntu, use o comando: sudo apt update && sudo apt upgrade.\n")
-                f.write("A Áquila é uma assistente desenvolvida para o TCC do Patrick.\n")
+                f.write("A Aquila e uma assistente desenvolvida para o TCC do Patrick.\n")
 
-        # Lógica simples de carregamento de texto
         all_text = ""
         for file in os.listdir(docs_path):
             if file.endswith(".txt") or file.endswith(".md"):
@@ -47,91 +67,140 @@ class AquilaBrain:
 
         text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
         chunks = text_splitter.split_text(all_text)
-        
+
         if not chunks:
             return
 
         self.vector_db = Chroma.from_texts(
-            texts=chunks, 
-            embedding=self.embeddings, 
+            texts=chunks,
+            embedding=self.embeddings,
             persist_directory=self.db_path
         )
 
     def get_active_window_context(self):
-        """Retorna o título da janela ativa para dar contexto imediato."""
+        if not _HAS_RAG:
+            return ""
         try:
             window = gw.getActiveWindow()
             if window:
                 return f"Janela ativa atual: {window.title}"
             return "Nenhuma janela ativa detectada."
         except:
-            return "Não foi possível obter a janela ativa."
+            return "Nao foi possivel obter a janela ativa."
 
-    def needs_vision(self, question):
-        """Analisa a pergunta do usuário para decidir se precisa de visão."""
-        check_prompt = f"""Analise a pergunta e responda APENAS 'SIM' se o usuário pede para descrever, identificar ou analisar algo que ele está VENDO (cores, pessoas, janelas, imagens, ícones). Responda 'NAO' para perguntas gerais ou de texto.
-        
-        Pergunta: "{question}"
-        Resposta:"""
-        
+    def _save_base64_to_tempfile(self, base64_str):
         try:
-            response = ollama.chat(model=self.model, messages=[
-                {'role': 'user', 'content': check_prompt},
-            ])
-            answer = response['message']['content'].strip().upper()
-            return "SIM" in answer
-        except:
-            return False
+            img_data = base64.b64decode(base64_str)
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg", prefix="aquila_")
+            tmp.write(img_data)
+            tmp.close()
+            return tmp.name
+        except Exception as e:
+            print(f"Erro ao salvar imagem temporaria: {e}")
+            return None
+
+    def _parse_opencode_response(self, result):
+        response_text = ""
+        for line in result.stdout.strip().split("\n"):
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+                if event.get("type") == "text":
+                    part = event.get("part", {})
+                    text = part.get("text", "") if isinstance(part, dict) else ""
+                    if text:
+                        response_text += text
+            except json.JSONDecodeError:
+                continue
+
+        if response_text.strip():
+            return response_text.strip()
+
+        if result.stderr and "Error" in result.stderr:
+            return f"Erro: {result.stderr.strip()}"
+        return result.stdout.strip() or "A Aquila nao conseguiu processar sua pergunta."
 
     def ask(self, question, screen_context="", vision_callback=None):
         context = ""
-        visual_description = ""
         active_window = self.get_active_window_context()
 
-        # 1. Decide se precisa de visão (Intent Analysis)
-        if vision_callback and self.needs_vision(question):
-            print(f"DEBUG: Ativando visão para: {question}")
-            image_base64 = vision_callback() 
-            if image_base64:
-                try:
-                    # Prompt otimizado: Curto, focado e descritivo
-                    vision_prompt = "Descreva esta imagem de forma objetiva. Se houver pessoas, descreva suas características e ações. Se for uma interface, identifique os elementos principais. Seja conciso."
-                    
-                    vision_response = ollama.chat(
-                        model='moondream',
-                        messages=[{
-                            'role': 'user',
-                            'content': vision_prompt,
-                            'images': [image_base64]
-                        }]
-                    )
-                    visual_description = vision_response['message']['content']
-                except Exception as e:
-                    print(f"Erro na visão moondream: {e}")
-
         if self.vector_db:
-            docs = self.vector_db.similarity_search(question, k=2)
-            context = "\n".join([d.page_content for d in docs])
+            try:
+                docs = self.vector_db.similarity_search(question, k=2)
+                context = "\n".join([d.page_content for d in docs])
+            except Exception:
+                pass
 
-        system_prompt = f"""Você é a Áquila, assistente de suporte inteligente.
-        
-        CONTEXTO ATUAL DO SISTEMA:
-        - {active_window}
-        - Texto extraído da tela (OCR): {screen_context}
-        - Descrição visual (IA de visão): {visual_description}
-        - Base de conhecimento: {context}
+        image_path = None
+        visual_description = ""
+        if vision_callback:
+            try:
+                img_base64 = vision_callback()
+                if img_base64:
+                    image_path = self._save_base64_to_tempfile(img_base64)
+                    if self._ollama_available:
+                        try:
+                            import ollama
+                            vision_response = ollama.chat(
+                                model='moondream',
+                                messages=[{
+                                    'role': 'user',
+                                    'content': 'Descreva detalhadamente esta captura de tela. Identifique elementos de interface, botoes, links, campos de texto e o conteudo principal.',
+                                    'images': [img_base64]
+                                }]
+                            )
+                            visual_description = vision_response['message']['content']
+                        except Exception as e:
+                            print(f"Erro no Moondream fallback: {e}")
+            except Exception as e:
+                print(f"Erro ao capturar tela: {e}")
 
-        INSTRUÇÕES:
-        - Use a 'Descrição visual' para responder perguntas sobre o que o usuário vê (ex: descrever pessoas, artes, ícones).
-        - Use a 'Janela ativa' para saber em qual programa o usuário está.
-        - Responda em português brasileiro, de forma direta e sem emojis.
-        - Se o usuário perguntar sobre algo visual e a descrição estiver disponível, seja detalhista nessa parte."""
+        full_prompt = f"""[Contexto da Documentacao]
+{context}
+
+[Janela Ativa]
+{active_window}
+
+[Texto OCR da Tela]
+{screen_context}
+
+[Descricao Visual (Moondream)]
+{visual_description}
+
+Pergunta do Usuario:
+{question}"""
+
+        cmd = [
+            "opencode", "run", full_prompt,
+            "--agent", "aquila",
+            "--format", "json",
+            "--dangerously-skip-permissions"
+        ]
+        if image_path and os.path.exists(image_path):
+            cmd.extend(["--file", image_path])
 
         try:
-            response = ollama.chat(model=self.model, messages=[
-                {'role': 'system', 'content': system_prompt},
-                {'role': 'user', 'content': question},
-            ])
-            return response['message']['content']
+            os.environ["OPENCODE_CLI_DISABLE_TITLE"] = "1"
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=180,
+                env={**os.environ}
+            )
+            response = self._parse_opencode_response(result)
+        except subprocess.TimeoutExpired:
+            response = "A Aquila demorou muito para processar. Tente perguntar de forma mais especifica."
+        except FileNotFoundError:
+            response = "Comando 'opencode' nao encontrado. Verifique se o opencode esta instalado corretamente."
         except Exception as e:
-            return f"Erro ao contatar Ollama: {str(e)}"
+            response = f"Erro ao contactar a Aquila: {str(e)}"
+        finally:
+            if image_path and os.path.exists(image_path):
+                try:
+                    os.unlink(image_path)
+                except:
+                    pass
+
+        return response

@@ -1,19 +1,17 @@
-
 import sys
 import os
 
-# Adiciona o diretório linux ao path para importar o brain
 sys.path.append(os.path.abspath("linux"))
 
 from brain import AquilaBrain
 
 def test_brain():
-    print("Iniciando teste de comunicação com o modelo qwen3-coder-next...")
+    print("Iniciando teste de comunicacao com a Aquila via OpenCode...")
     try:
-        brain = AquilaBrain(model="qwen3-coder-next:cloud")
-        response = brain.ask("Olá, quem é você e qual modelo você está usando?")
-        print(f"\nResposta da Áquila:\n{response}")
-        print("\nTeste concluído com sucesso!")
+        brain = AquilaBrain()
+        response = brain.ask("Ola, quem e voce e qual modelo voce esta usando?")
+        print(f"\nResposta da Aquila:\n{response}")
+        print("\nTeste concluido com sucesso!")
     except Exception as e:
         print(f"\nErro durante o teste: {e}")
 

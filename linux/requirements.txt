@@ -1,27 +1,26 @@
 # --- Core Dependencies ---
-PyQt6==6.11.0
-rich==15.0.0
+PyQt6
+rich
+markdown
 
-# --- AI & RAG ---
-ollama==0.6.2
-langchain==1.2.17
-langchain-community==0.4.1
-langchain-text-splitters==1.1.2
-sentence-transformers==5.4.1
-chromadb==1.5.9
+# --- AI & RAG (opcionais) ---
+langchain-chroma
+langchain-huggingface
+langchain-text-splitters
+sentence-transformers
 
-# --- Vision (OCR & Capture) ---
-mss==10.2.0
+# --- Vision (OCR + Descricao) ---
+mss
 Pillow
-pytesseract==0.3.13
-numpy>=1.24.0
+numpy
+easyocr
+transformers
+torch
 
 # --- Voice (TTS) ---
-edge-tts==7.2.8
-pygame==2.6.1
-sounddevice==0.5.1
-soundfile==0.12.1
+edge-tts
+miniaudio
 
 # --- Web Search & Scraping ---
-duckduckgo-search==7.3.2
-trafilatura==2.1.0
+duckduckgo-search
+trafilatura

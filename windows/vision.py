@@ -41,14 +41,22 @@ class AquilaVision:
     def get_image_base64(self):
         try:
             img = self.capture_screen()
-            # Redimensionar para acelerar o processamento do moondream
             img.thumbnail((1024, 1024))
-            
             buffered = io.BytesIO()
             img.save(buffered, format="JPEG", quality=85)
             return base64.b64encode(buffered.getvalue()).decode('utf-8')
         except Exception as e:
             print(f"Erro ao converter imagem: {e}")
+            return None
+
+    def save_screenshot(self, path="/tmp/aquila_screen.jpg"):
+        try:
+            img = self.capture_screen()
+            img.thumbnail((1920, 1080))
+            img.save(path, format="JPEG", quality=85)
+            return path
+        except Exception as e:
+            print(f"Erro ao salvar screenshot: {e}")
             return None
 
 # if __name__ == "__main__":
