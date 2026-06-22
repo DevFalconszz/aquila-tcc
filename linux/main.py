@@ -30,11 +30,10 @@ with contextlib.redirect_stderr(open(os.devnull, 'w')):
     from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                  QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
     from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
-    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter
+    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter, QShortcut, QKeySequence
     from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
     import base64
     import io
-    import keyboard
 # ------------------------------------------------
 
 # Rich logging
@@ -316,23 +315,13 @@ class AquilaChat(QMainWindow):
             self.brain.index_documents("docs")
 
     def _setup_hotkey(self, enable=True):
+        self._hotkey_enabled = enable
+        self._shortcut.setEnabled(enable)
+        self.tray_hotkey.setChecked(enable)
         if enable:
-            try:
-                def toggle():
-                    QMetaObject.invokeMethod(self, "_toggle_visibility", Qt.ConnectionType.QueuedConnection)
-                keyboard.add_hotkey("win+shift+a", toggle)
-                log_event("SUCCESS", "Hotkey Win+Shift+A ativada.")
-                self.tray_hotkey.setChecked(True)
-            except Exception as e:
-                log_event("WARNING", f"Nao foi possivel ativar hotkey: {e}")
-                self.tray_hotkey.setChecked(False)
+            log_event("INFO", "Hotkey Ctrl+Shift+A ativada (funciona com a janela focada).")
         else:
-            try:
-                keyboard.remove_hotkey("win+shift+a")
-                log_event("INFO", "Hotkey Win+Shift+A desativada.")
-                self.tray_hotkey.setChecked(False)
-            except:
-                self.tray_hotkey.setChecked(False)
+            log_event("INFO", "Hotkey desativada.")
 
     def _check_updates(self):
         try:
@@ -568,6 +557,11 @@ Vamos comecar! Pergunte o que precisar.
         self._resizing_edge = None
         self._drag_pos = None
 
+        self._shortcut = QShortcut(QKeySequence("Ctrl+Shift+A"), self)
+        self._shortcut.activated.connect(self._toggle_visibility)
+        self._shortcut.setEnabled(False)
+        self._hotkey_enabled = False
+
     def _init_tray(self):
         self.tray_icon = QSystemTrayIcon(self)
         icon = QIcon.fromTheme("dialog-information")
@@ -595,7 +589,7 @@ Vamos comecar! Pergunte o que precisar.
         self.tray_autostart.triggered.connect(self._toggle_autostart)
         tray_menu.addAction(self.tray_autostart)
 
-        self.tray_hotkey = QAction("Hotkey Win+Shift+A (cuidado: captura teclado)", self)
+        self.tray_hotkey = QAction("Hotkey Ctrl+Shift+A (janela focada)", self)
         self.tray_hotkey.setCheckable(True)
         self.tray_hotkey.setChecked(False)
         self.tray_hotkey.triggered.connect(self._setup_hotkey)
