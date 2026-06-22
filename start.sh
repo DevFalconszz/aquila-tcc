@@ -8,7 +8,7 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Cores via tput
+# Cores
 BOLD=$(tput bold 2>/dev/null || echo '')
 CYAN=$(tput setaf 6 2>/dev/null || echo '')
 BLUE=$(tput setaf 4 2>/dev/null || echo '')
@@ -31,15 +31,14 @@ echo ""
 
 # ── Verificar Python ──
 if ! command -v python3 &>/dev/null; then
-    echo "${RED}[ERRO] Python 3 nao encontrado. Instale com:${RESET}"
+    echo "${RED}[ERRO]${RESET} Python 3 nao encontrado. Instale com:"
     echo "  sudo apt install python3 python3-pip"
     exit 1
 fi
-
 PYTHON=$(command -v python3)
 echo "${BLUE}[INFO]${RESET} Python: $($PYTHON --version)"
 
-# ── Mirror Tsinghua (rede do laboratorio) ──
+# ── Mirror Tsinghua ──
 PIP_ARGS="--break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple/ --trusted-host pypi.tuna.tsinghua.edu.cn"
 PIP_ARGS_FALLBACK="--break-system-packages"
 
@@ -49,47 +48,68 @@ if ! command -v pip3 &>/dev/null; then
     sudo apt install -y python3-pip
 fi
 
-# ── Dependencias do sistema ──
-echo "${BLUE}[...]${RESET} Verificando dependencias do sistema..."
-MISSING=""
-for pkg in libegl1 libgl1 libxkbcommon0 libfontconfig1; do
-    if ! dpkg -s "$pkg" &>/dev/null 2>&1; then
-        MISSING="$MISSING $pkg"
+# ── Funcao: verifica se um pacote Python ja esta instalado ──
+_pip_installed() {
+    $PYTHON -c "import $1" 2>/dev/null
+}
+
+# ── Funcao: instala pacotes apenas se faltarem ──
+_pip_ensure() {
+    local missing=""
+    for pkg in "$@"; do
+        # extrai o nome base (ex: "PyQt6" de "PyQt6", "langchain-community" vira "langchain_community")
+        mod=$(echo "$pkg" | tr '-' '_')
+        if ! _pip_installed "$mod" 2>/dev/null; then
+            missing="$missing $pkg"
+        fi
+    done
+    if [ -n "$missing" ]; then
+        echo "${BLUE}[...]${RESET} Instalando:$missing"
+        $PYTHON -m pip install $PIP_ARGS $missing 2>/dev/null \
+            || $PYTHON -m pip install $PIP_ARGS_FALLBACK $missing 2>/dev/null \
+            || $PYTHON -m pip install $missing || {
+            echo "${RED}[ERRO]${RESET} Falha ao instalar:$missing"
+            return 1
+        }
     fi
-done
-if [ -n "$MISSING" ]; then
-    echo "${YELLOW}[AVISO]${RESET} Instalando dependencias do sistema:$MISSING"
-    sudo apt install -y $MISSING
+}
+
+# ── Dependencias do sistema (verifica so uma vez) ──
+if [ ! -f ~/.aquila_sysdeps_ok ]; then
+    echo "${BLUE}[...]${RESET} Verificando dependencias do sistema..."
+    MISSING=""
+    for pkg in libegl1 libgl1 libxkbcommon0 libfontconfig1; do
+        if ! dpkg -s "$pkg" &>/dev/null 2>&1; then
+            MISSING="$MISSING $pkg"
+        fi
+    done
+    if [ -n "$MISSING" ]; then
+        echo "${YELLOW}[AVISO]${RESET} Instalando:$MISSING"
+        sudo apt install -y $MISSING
+    fi
+    touch ~/.aquila_sysdeps_ok
 fi
 
 # ── Dependencias Python ──
-echo "${BLUE}[...]${RESET} Instalando dependencias Python..."
+echo "${BLUE}[...]${RESET} Verificando dependencias Python..."
 $PYTHON -m pip install --upgrade pip --quiet $PIP_ARGS 2>/dev/null || true
 
-BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain-community langchain-chroma chromadb ollama requests keyboard sentencepiece"
-if ! $PYTHON -m pip install $PIP_ARGS $BASE_PKGS; then
-    echo "${YELLOW}[AVISO]${RESET} Tentando sem mirror Tsinghua..."
-    if ! $PYTHON -m pip install $PIP_ARGS_FALLBACK $BASE_PKGS; then
-        echo "${YELLOW}[AVISO]${RESET} Tentando com pip padrao..."
-        $PYTHON -m pip install $BASE_PKGS || {
-            echo "${RED}[ERRO]${RESET} Falha ao instalar dependencias."
-            echo "  Tente: python3 -m venv venv && source venv/bin/activate && pip install $BASE_PKGS"
-            exit 1
-        }
-    fi
-fi
+BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain_community langchain_chroma chromadb ollama requests keyboard sentencepiece"
+_pip_ensure $BASE_PKGS || exit 1
 
 # ── Visao (torch + transformers, opcional) ──
-echo ""
-echo "${YELLOW}  Deseja instalar suporte a VISAO (torch + transformers)?${RESET}"
-echo "${YELLOW}  (~1.5 GB, necessario para ler a tela) [s/N]${RESET}"
-read -r VISAO_CHOICE
-if [ "$VISAO_CHOICE" = "s" ] || [ "$VISAO_CHOICE" = "S" ]; then
-    echo "${BLUE}[...]${RESET} Instalando torch e transformers..."
-    $PYTHON -m pip install $PIP_ARGS torch transformers || \
-    $PYTHON -m pip install $PIP_ARGS_FALLBACK torch transformers || \
-    $PYTHON -m pip install torch transformers
-    echo "${GREEN}[OK]${RESET} Visao instalada."
+if ! _pip_installed "torch" 2>/dev/null || ! _pip_installed "transformers" 2>/dev/null; then
+    echo ""
+    echo "${YELLOW}  Deseja instalar suporte a VISAO (torch + transformers)?${RESET}"
+    echo "${YELLOW}  (~1.5 GB, necessario para ler a tela) [s/N]${RESET}"
+    read -r VISAO_CHOICE
+    if [ "$VISAO_CHOICE" = "s" ] || [ "$VISAO_CHOICE" = "S" ]; then
+        echo "${BLUE}[...]${RESET} Instalando torch e transformers..."
+        _pip_ensure "torch" "transformers"
+        echo "${GREEN}[OK]${RESET} Visao instalada."
+    fi
+else
+    echo "${GREEN}[OK]${RESET} Visao ja instalada."
 fi
 
 echo "${GREEN}[OK]${RESET} Dependencias OK."
