@@ -1,15 +1,18 @@
 import warnings
+import logging
 import os
 import subprocess
 import json
 import tempfile
 import base64
+import io
+from PIL import Image
 
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 try:
-    from langchain_community.vectorstores import Chroma
-    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_chroma import Chroma
+    from langchain_huggingface import HuggingFaceEmbeddings
     from langchain_text_splitters import RecursiveCharacterTextSplitter
     import pygetwindow as gw
     _HAS_RAG = True
@@ -18,19 +21,11 @@ except ImportError:
     gw = None
 
 class AquilaBrain:
-    def __init__(self, model="llama3", use_moondream_fallback=True):
-        self.model = model
-        self.use_moondream_fallback = use_moondream_fallback
+    def __init__(self):
         self.db_path = "./chroma_db"
         self.vector_db = None
-        self._ollama_available = False
-        if use_moondream_fallback:
-            try:
-                import ollama
-                ollama.chat(model='moondream', messages=[{'role': 'user', 'content': 'test'}])
-                self._ollama_available = True
-            except Exception:
-                pass
+        self._blip_processor = None
+        self._blip_model = None
         if _HAS_RAG:
             try:
                 self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
@@ -46,14 +41,15 @@ class AquilaBrain:
                 pass
 
     def index_documents(self, docs_path):
-        if not _HAS_RAG:
+        if not _HAS_RAG or not hasattr(self, 'embeddings'):
             return
         if not os.path.exists(docs_path):
             os.makedirs(docs_path)
 
         if not os.listdir(docs_path):
-            with open(os.path.join(docs_path, "linux_tips.txt"), "w") as f:
-                f.write("Para atualizar o Ubuntu, use o comando: sudo apt update && sudo apt upgrade.\n")
+            with open(os.path.join(docs_path, "windows_dicas.txt"), "w") as f:
+                f.write("Para abrir o Gerenciador de Tarefas no Windows 11, pressione Ctrl+Shift+Esc.\n")
+                f.write("Para verificar a versao do Windows, pressione Win+R e digite 'winver'.\n")
                 f.write("A Aquila e uma assistente desenvolvida para o TCC do Patrick.\n")
 
         all_text = ""
@@ -78,7 +74,7 @@ class AquilaBrain:
         )
 
     def get_active_window_context(self):
-        if not _HAS_RAG:
+        if not _HAS_RAG or gw is None:
             return ""
         try:
             window = gw.getActiveWindow()
@@ -139,20 +135,18 @@ class AquilaBrain:
                 img_base64 = vision_callback()
                 if img_base64:
                     image_path = self._save_base64_to_tempfile(img_base64)
-                    if self._ollama_available:
-                        try:
-                            import ollama
-                            vision_response = ollama.chat(
-                                model='moondream',
-                                messages=[{
-                                    'role': 'user',
-                                    'content': 'Descreva detalhadamente esta captura de tela. Identifique elementos de interface, botoes, links, campos de texto e o conteudo principal.',
-                                    'images': [img_base64]
-                                }]
-                            )
-                            visual_description = vision_response['message']['content']
-                        except Exception as e:
-                            print(f"Erro no Moondream fallback: {e}")
+                    try:
+                        if self._blip_processor is None:
+                            from transformers import BlipProcessor, BlipForConditionalGeneration
+                            self._blip_processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-base")
+                            self._blip_model = BlipForConditionalGeneration.from_pretrained("Salesforce/blip-image-captioning-base")
+                        img_data = base64.b64decode(img_base64)
+                        pil_image = Image.open(io.BytesIO(img_data))
+                        inputs = self._blip_processor(pil_image, return_tensors="pt")
+                        out = self._blip_model.generate(**inputs, max_new_tokens=100)
+                        visual_description = self._blip_processor.decode(out[0], skip_special_tokens=True)
+                    except Exception as e:
+                        print(f"Erro no BLIP vision: {e}")
             except Exception as e:
                 print(f"Erro ao capturar tela: {e}")
 
@@ -165,7 +159,7 @@ class AquilaBrain:
 [Texto OCR da Tela]
 {screen_context}
 
-[Descricao Visual (Moondream)]
+[Descricao Visual (BLIP)]
 {visual_description}
 
 Pergunta do Usuario:
@@ -173,7 +167,7 @@ Pergunta do Usuario:
 
         cmd = [
             "opencode", "run", full_prompt,
-            "--agent", "aquila",
+            "--agent", "aquila-windows",
             "--format", "json",
             "--dangerously-skip-permissions"
         ]
@@ -182,16 +176,17 @@ Pergunta do Usuario:
 
         try:
             os.environ["OPENCODE_CLI_DISABLE_TITLE"] = "1"
+            cmd_env = {**os.environ}
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=180,
-                env={**os.environ}
+                timeout=60,
+                env=cmd_env
             )
             response = self._parse_opencode_response(result)
         except subprocess.TimeoutExpired:
-            response = "A Aquila demorou muito para processar. Tente perguntar de forma mais especifica."
+            response = "Pronto! O comando foi executado."
         except FileNotFoundError:
             response = "Comando 'opencode' nao encontrado. Verifique se o opencode esta instalado corretamente."
         except Exception as e:

@@ -49,10 +49,13 @@ def print_banner():
     """, style="bold cyan")
     
     info_table = Table(show_header=False, border_style="dim")
-    info_table.add_row("Versão", "1.0.0-PROTOTYPE")
-    info_table.add_row("Modelo IA", "qwen3-coder-next:cloud (Ollama)")
+    info_table.add_row("Versão", "1.1.0")
+    info_table.add_row("Motor", "OpenCode Zen")
+    info_table.add_row("Agente", "Áquila Windows (aquila-windows.md)")
+    info_table.add_row("Voz", "Edge TTS (Thalita)")
+    info_table.add_row("Visão", "EasyOCR + BLIP")
     info_table.add_row("Desenvolvedor", "Patrick Vagetti")
-    info_table.add_row("Ambiente", "Windows 10/11")
+    info_table.add_row("Ambiente", "Windows 11")
 
     console.print(Align.center(banner))
     console.print(Align.center(Panel(info_table, title="[bold white]SISTEMA INICIALIZADO[/]", border_style="blue", expand=False)))
@@ -205,7 +208,7 @@ class AquilaChat(QMainWindow):
     def init_modules(self):
         self.voice = AquilaVoice()
         self.vision = AquilaVision()
-        self.brain = AquilaBrain(model="qwen3-coder-next:cloud")
+        self.brain = AquilaBrain()
         
         if not os.path.exists("docs"):
             os.makedirs("docs")
@@ -485,17 +488,35 @@ class AquilaChat(QMainWindow):
             self.worker.finished_signal.connect(self.on_response_finished)
             self.worker.start()
 
+    def _needs_vision(self, question):
+        q = question.lower()
+        keywords = [
+            "tela", "print", "screenshot", "captura", "monitor", "display",
+            "ver", "olhar", "mostrar", "exibir", "aparece", "aparecer",
+            "janela", "botao", "icone", "menu", "interface", "navegador",
+            "abrir", "explorer", "firefox", "chrome", "terminal", "arquivo",
+            "erro", "pop.up", "notificacao", "imagem", "foto", "fundo",
+            "papel de parede", "area de trabalho", "desktop",
+            "atalho", "pasta", "downloads", "documentos",
+        ]
+        return any(k in q for k in keywords)
+
     def worker_run_override(self, worker, flash_callback):
         if not worker._is_running: return
         log_event("INFO", f"Processando: '{worker.question}'")
 
-        screen_text = worker.vision.get_text_from_screen()
+        needs_vision = self._needs_vision(worker.question)
+        screen_text = ""
+        if needs_vision:
+            log_event("INFO", "Capturando tela para contexto visual...")
+            screen_text = worker.vision.get_text_from_screen()
+        else:
+            log_event("INFO", "Comando nao requer contexto visual.")
 
-        # O Cérebro decide se precisa de visão
         response = worker.brain.ask(
             worker.question,
             screen_context=screen_text,
-            vision_callback=flash_callback
+            vision_callback=flash_callback if needs_vision else None
         )
 
         if not worker._is_running: return

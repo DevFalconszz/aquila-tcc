@@ -21,6 +21,19 @@
         "webfetch": "allow",
         "edit": "allow"
       }
+    },
+    "aquila-windows": {
+      "mode": "primary",
+      "prompt": "{file:.opencode/agents/aquila-windows.md}",
+      "permission": {
+        "bash": "allow",
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "websearch": "allow",
+        "webfetch": "allow",
+        "edit": "allow"
+      }
     }
   }
 }
