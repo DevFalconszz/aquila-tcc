@@ -203,6 +203,7 @@ class AquilaChat(QMainWindow):
         log_event("INFO", "Inicializando módulos de hardware e software...")
         self.init_modules()
         self.initUI()
+        self._show_onboarding()
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -214,6 +215,39 @@ class AquilaChat(QMainWindow):
             os.makedirs("docs")
         log_event("INFO", "Carregando base de conhecimento (RAG)...")
         self.brain.index_documents("docs")
+
+    def _show_onboarding(self):
+        flag = os.path.expanduser("~/.aquila_onboarding_done")
+        if os.path.exists(flag):
+            return
+        welcome = """**Bem-vindo(a) a Aquila!**
+
+Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computador.
+
+**O que eu posso fazer por voce:**
+
+- **Abrir programas** — "abra o Firefox", "abra o explorador de arquivos"
+- **Diagnosticar o sistema** — "meu pc esta lento", "verifique a saude do sistema"
+- **Explicar conceitos** — "o que e DNS?", "o que e RAM?"
+- **Ler a tela** — "o que aparece nessa janela?", "tem algum erro aqui?"
+- **Pesquisar na internet** — "pesquise sobre..."
+- **Resolver problemas** — "nao consigo instalar isso", "apareceu um erro"
+
+**Dicas:**
+- Pergunte de forma natural, como se estivesse falando com uma pessoa
+- Se quiser uma explicacao mais detalhada, peca: "me explique detalhadamente"
+- Se algo nao ficou claro, diga: "nao entendi, pode explicar de novo?"
+
+Vamos comecar! Pergunte o que precisar.
+"""
+        html = markdown.markdown(welcome, extensions=['extra'])
+        styled = f"""<div style="margin-bottom: 15px;"><b style="color: #0078d4;">🦅 Áquila:</b><div style="margin-top: 4px;">{html}</div></div>"""
+        self.chat_display.append(styled)
+        try:
+            with open(flag, "w") as f:
+                f.write("done")
+        except:
+            pass
 
     def initUI(self):
         self.setWindowFlags(
