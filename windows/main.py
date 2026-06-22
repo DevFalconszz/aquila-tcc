@@ -24,7 +24,7 @@ import threading
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
 from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer
-from PyQt6.QtGui import QFont, QColor, QIcon, QAction, QPainter
+from PyQt6.QtGui import QFont, QColor, QIcon, QAction, QPainter, QPixmap
 from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
 
 # Rich logging
@@ -246,6 +246,7 @@ class AquilaChat(QMainWindow):
         self.init_modules()
         self.initUI()
         self._show_onboarding()
+        QTimer.singleShot(2000, self._check_updates)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -517,6 +518,20 @@ Vamos comecar! Pergunte o que precisar.
                 return False
         except:
             return False
+
+    def _check_updates(self):
+        try:
+            from auto_update import check_for_updates
+            result = check_for_updates(timeout=3)
+            if result.get("available"):
+                msg = f"Nova versao **{result['version']}** disponivel! Baixe em: {result['url']}"
+                html = markdown.markdown(msg, extensions=['extra'])
+                styled = f"""<div style="margin-bottom: 15px; background: rgba(255,170,0,0.15); border-left: 3px solid #ffaa00; padding: 8px; border-radius: 6px;"><b style="color: #ffaa00;">Atualizacao:</b><div style="margin-top: 4px;">{html}</div></div>"""
+                self.chat_display.append(styled)
+            elif result.get("error"):
+                log_event("INFO", "Nao foi possivel verificar atualizacoes.")
+        except Exception as e:
+            log_event("INFO", f"Auto-update check: {e}")
 
     def _setup_autostart(self, enable=True):
         import winreg

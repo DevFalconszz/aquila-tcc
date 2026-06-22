@@ -290,6 +290,7 @@ class AquilaChat(QMainWindow):
         self.init_modules()
         self.initUI()
         self._show_onboarding()
+        QTimer.singleShot(2000, self._check_updates)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -304,6 +305,20 @@ class AquilaChat(QMainWindow):
                 os.makedirs("docs")
             log_event("INFO", "Carregando base de conhecimento (RAG)...")
             self.brain.index_documents("docs")
+
+    def _check_updates(self):
+        try:
+            from auto_update import check_for_updates
+            result = check_for_updates(timeout=3)
+            if result.get("available"):
+                msg = f"Nova versao **{result['version']}** disponivel! Baixe em: {result['url']}"
+                html = markdown.markdown(msg, extensions=['extra'])
+                styled = f"""<div style="margin-bottom: 15px; background: rgba(255,170,0,0.15); border-left: 3px solid #ffaa00; padding: 8px; border-radius: 6px;"><b style="color: #ffaa00;">Atualizacao:</b><div style="margin-top: 4px;">{html}</div></div>"""
+                self.chat_display.append(styled)
+            elif result.get("error"):
+                log_event("INFO", "Nao foi possivel verificar atualizacoes.")
+        except Exception as e:
+            log_event("INFO", f"Auto-update check: {e}")
 
     def _setup_autostart(self, enable=True):
         autostart_dir = os.path.expanduser("~/.config/autostart")
