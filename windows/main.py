@@ -256,7 +256,6 @@ class AquilaChat(QMainWindow):
         self.initUI()
         self._show_onboarding()
         QTimer.singleShot(2000, self._check_updates)
-        QTimer.singleShot(500, self._setup_hotkey)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -485,6 +484,12 @@ Vamos comecar! Pergunte o que precisar.
         self.tray_autostart.triggered.connect(self._toggle_autostart)
         tray_menu.addAction(self.tray_autostart)
 
+        self.tray_hotkey = QAction("Hotkey Win+Shift+A", self)
+        self.tray_hotkey.setCheckable(True)
+        self.tray_hotkey.setChecked(False)
+        self.tray_hotkey.triggered.connect(self._setup_hotkey)
+        tray_menu.addAction(self.tray_hotkey)
+
         tray_menu.addSeparator()
 
         quit_action = QAction("Sair", self)
@@ -529,14 +534,24 @@ Vamos comecar! Pergunte o que precisar.
         except:
             return False
 
-    def _setup_hotkey(self):
-        try:
-            def toggle():
-                QMetaObject.invokeMethod(self, "_toggle_visibility", Qt.ConnectionType.QueuedConnection)
-            keyboard.add_hotkey("win+shift+a", toggle)
-            log_event("SUCCESS", "Hotkey Win+Shift+A registrada.")
-        except Exception as e:
-            log_event("WARNING", f"Nao foi possivel registrar hotkey: {e}")
+    def _setup_hotkey(self, enable=True):
+        if enable:
+            try:
+                def toggle():
+                    QMetaObject.invokeMethod(self, "_toggle_visibility", Qt.ConnectionType.QueuedConnection)
+                keyboard.add_hotkey("win+shift+a", toggle)
+                log_event("SUCCESS", "Hotkey Win+Shift+A ativada.")
+                self.tray_hotkey.setChecked(True)
+            except Exception as e:
+                log_event("WARNING", f"Nao foi possivel ativar hotkey: {e}")
+                self.tray_hotkey.setChecked(False)
+        else:
+            try:
+                keyboard.remove_hotkey("win+shift+a")
+                log_event("INFO", "Hotkey Win+Shift+A desativada.")
+                self.tray_hotkey.setChecked(False)
+            except:
+                self.tray_hotkey.setChecked(False)
 
     def _check_updates(self):
         try:
