@@ -181,7 +181,7 @@ Pergunta do Usuario:
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=300,
+                timeout=None,
                 env=cmd_env
             )
             response = self._parse_opencode_response(result)

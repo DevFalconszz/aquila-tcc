@@ -202,24 +202,32 @@ class StatusLabel(QLabel):
         self.timer.timeout.connect(self.animate)
         self.timer.start(500)
         self.counter = 0
-        self.state = "processing" # processing or speaking
+        self.elapsed = 0
+        self.state = "processing"
 
     def set_state(self, state):
         self.state = state
         if state == "speaking":
-            self.setText("🦅 Áquila está falando")
             self.setStyleSheet("color: #00d4ff; font-style: italic; margin-left: 10px; font-weight: bold;")
-        else:
-            self.setText("🦅 Áquila está processando")
-            self.setStyleSheet("color: #0078d4; font-style: italic; margin-left: 10px; font-weight: bold;")
+        elif state == "processing":
+            self.setStyleSheet("color: #ffaa00; font-style: italic; margin-left: 10px; font-weight: bold;")
 
     def animate(self):
-        dots = "." * (self.counter % 4)
-        if self.state == "speaking":
-            self.setText(f"🦅 Áquila está falando{dots}")
-        else:
-            self.setText(f"🦅 Áquila está processando{dots}")
         self.counter += 1
+        if self.counter % 2 == 0:
+            self.elapsed += 1
+        if self.state == "speaking":
+            dots = "." * (self.counter % 4)
+            self.setText(f"🦅 Áquila está falando{dots}")
+        elif self.state == "processing":
+            dots = "." * (self.counter % 4)
+            if self.elapsed < 5:
+                self.setText(f"🦅 Áquila está processando{dots}")
+            else:
+                self.setText(f"🦅 Áquila esta pensando ha {self.elapsed}s{dots}")
+        else:
+            dots = "." * (self.counter % 4)
+            self.setText(f"{self.state}{dots}")
 
 class AquilaWorker(QThread):
     finished_signal = pyqtSignal(str)
