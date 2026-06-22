@@ -195,14 +195,31 @@ class CaptureNotification(QWidget):
 
 class StatusLabel(QLabel):
     def __init__(self):
-        super().__init__("🦅 Áquila está processando")
-        self.setStyleSheet("color: #0078d4; font-style: italic; margin-left: 10px; font-weight: bold;")
+        super().__init__("🦅 Áquila esta pensando")
+        self.setStyleSheet("color: #ffaa00; font-style: italic; margin-left: 10px; font-weight: bold;")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.animate)
         self.timer.start(500)
         self.counter = 0
         self.elapsed = 0
         self.state = "processing"
+        self.statuses = [
+            (0, "pensando"),
+            (3, "processando informacoes"),
+            (8, "consultando base de conhecimento"),
+            (15, "analisando dados"),
+            (25, "executando comandos"),
+            (40, "compilando resposta"),
+            (60, "quase la"),
+            (90, "finalizando"),
+        ]
+
+    def _current_status(self):
+        status = self.statuses[0][1]
+        for threshold, label in self.statuses:
+            if self.elapsed >= threshold:
+                status = label
+        return status
 
     def set_state(self, state):
         self.state = state
@@ -215,17 +232,13 @@ class StatusLabel(QLabel):
         self.counter += 1
         if self.counter % 2 == 0:
             self.elapsed += 1
+        dots = "." * (self.counter % 4)
         if self.state == "speaking":
-            dots = "." * (self.counter % 4)
-            self.setText(f"🦅 Áquila está falando{dots}")
+            self.setText(f"🦅 Áquila esta falando{dots}")
         elif self.state == "processing":
-            dots = "." * (self.counter % 4)
-            if self.elapsed < 5:
-                self.setText(f"🦅 Áquila está processando{dots}")
-            else:
-                self.setText(f"🦅 Áquila esta pensando ha {self.elapsed}s{dots}")
+            status = self._current_status()
+            self.setText(f"🦅 Áquila esta {status}{dots}")
         else:
-            dots = "." * (self.counter % 4)
             self.setText(f"{self.state}{dots}")
 
 class AquilaWorker(QThread):
