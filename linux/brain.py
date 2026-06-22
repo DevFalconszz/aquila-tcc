@@ -166,12 +166,12 @@ Pergunta do Usuario:
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=300,
                 env=cmd_env
             )
             response = self._parse_opencode_response(result)
         except subprocess.TimeoutExpired:
-            response = "Pronto! O comando foi executado."
+            response = "Ainda estou processando sua pergunta. Os modelos de IA podem levar alguns minutos para raciocinar. Por favor, tente novamente."
         except FileNotFoundError:
             response = "Comando 'opencode' nao encontrado. Verifique se o opencode esta instalado corretamente."
         except Exception as e:
