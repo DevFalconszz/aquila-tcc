@@ -34,6 +34,7 @@ with contextlib.redirect_stderr(open(os.devnull, 'w')):
     from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
     import base64
     import io
+    import keyboard
 # ------------------------------------------------
 
 # Rich logging
@@ -291,6 +292,7 @@ class AquilaChat(QMainWindow):
         self.initUI()
         self._show_onboarding()
         QTimer.singleShot(2000, self._check_updates)
+        QTimer.singleShot(500, self._setup_hotkey)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -305,6 +307,15 @@ class AquilaChat(QMainWindow):
                 os.makedirs("docs")
             log_event("INFO", "Carregando base de conhecimento (RAG)...")
             self.brain.index_documents("docs")
+
+    def _setup_hotkey(self):
+        try:
+            def toggle():
+                QMetaObject.invokeMethod(self, "_toggle_visibility", Qt.ConnectionType.QueuedConnection)
+            keyboard.add_hotkey("win+shift+a", toggle)
+            log_event("SUCCESS", "Hotkey Win+Shift+A registrada.")
+        except Exception as e:
+            log_event("WARNING", f"Nao foi possivel registrar hotkey: {e}")
 
     def _check_updates(self):
         try:

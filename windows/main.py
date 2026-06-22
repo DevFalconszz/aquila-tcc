@@ -21,9 +21,10 @@ logging.getLogger("langchain").setLevel(logging.ERROR)
 
 import asyncio
 import threading
+import keyboard
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QMetaObject
 from PyQt6.QtGui import QFont, QColor, QIcon, QAction, QPainter, QPixmap
 from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
 
@@ -247,6 +248,7 @@ class AquilaChat(QMainWindow):
         self.initUI()
         self._show_onboarding()
         QTimer.singleShot(2000, self._check_updates)
+        QTimer.singleShot(500, self._setup_hotkey)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
@@ -518,6 +520,15 @@ Vamos comecar! Pergunte o que precisar.
                 return False
         except:
             return False
+
+    def _setup_hotkey(self):
+        try:
+            def toggle():
+                QMetaObject.invokeMethod(self, "_toggle_visibility", Qt.ConnectionType.QueuedConnection)
+            keyboard.add_hotkey("win+shift+a", toggle)
+            log_event("SUCCESS", "Hotkey Win+Shift+A registrada.")
+        except Exception as e:
+            log_event("WARNING", f"Nao foi possivel registrar hotkey: {e}")
 
     def _check_updates(self):
         try:
