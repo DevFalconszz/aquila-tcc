@@ -45,43 +45,20 @@ fi
 echo "[...] Instalando/atualizando dependencias Python..."
 $PYTHON -m pip install --upgrade pip --quiet
 
-$PYTHON -m pip install --break-system-packages \
-    PyQt6 \
-    markdown \
-    rich \
-    edge-tts \
-    miniaudio \
-    pillow \
-    mss \
-    easyocr \
-    torch \
-    transformers \
-    sentencepiece \
-    langchain-community \
-    langchain-chroma \
-    chromadb \
-    ollama \
-    requests \
-    keyboard \
-    2>/dev/null \
-    || $PYTHON -m pip install \
-    PyQt6 \
-    markdown \
-    rich \
-    edge-tts \
-    miniaudio \
-    pillow \
-    mss \
-    easyocr \
-    torch \
-    transformers \
-    sentencepiece \
-    langchain-community \
-    langchain-chroma \
-    chromadb \
-    ollama \
-    requests \
-    keyboard
+BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain-community langchain-chroma chromadb ollama requests keyboard"
+$PYTHON -m pip install --break-system-packages $BASE_PKGS 2>/dev/null \
+    || $PYTHON -m pip install $BASE_PKGS
+
+# ── Visão (torch + transformers, opcional) ──
+echo ""
+echo "Deseja instalar suporte a VISAO (torch + transformers)? (~1.5 GB, necessario para ler a tela) [s/N]"
+read -r VISAO_CHOICE
+if [ "$VISAO_CHOICE" = "s" ] || [ "$VISAO_CHOICE" = "S" ]; then
+    echo "Instalando torch e transformers..."
+    $PYTHON -m pip install --break-system-packages torch transformers sentencepiece 2>/dev/null \
+        || $PYTHON -m pip install torch transformers sentencepiece
+    echo "[OK] Visao instalada."
+fi
 
 echo "[OK] Dependencias instaladas."
 
@@ -91,7 +68,21 @@ if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ]; then
     echo "Tentando iniciar mesmo assim..."
 fi
 
-# ── Iniciar ──
+# ── Hotkey global (opcional) ──
+if command -v sudo &>/dev/null; then
+    echo ""
+    echo "Deseja ativar a hotkey global (Win+Shift+A)? (Requer sudo) [s/N]"
+    read -r HOTKEY_CHOICE
+    if [ "$HOTKEY_CHOICE" = "s" ] || [ "$HOTKEY_CHOICE" = "S" ]; then
+        echo "Instalando dependencia para hotkey global..."
+        $PYTHON -m pip install --break-system-packages keyboard 2>/dev/null || true
+        echo "Iniciando com sudo para hotkey global..."
+        cd "$SCRIPT_DIR/linux"
+        exec sudo $PYTHON main.py 2>/dev/null
+    fi
+fi
+
+# ── Iniciar (modo normal) ──
 echo ""
 echo "Iniciando Áquila IA..."
 cd "$SCRIPT_DIR/linux"
