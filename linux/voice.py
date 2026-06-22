@@ -1,19 +1,20 @@
 import os
 import re
 import asyncio
+import queue
+import time
 import edge_tts
-import tempfile
 import miniaudio
+import numpy as np
 
 class AquilaVoice:
     def __init__(self, voice="pt-BR-ThalitaNeural"):
         self.voice = voice
         self.is_speaking = False
         self._device = None
-        self._generator = None
 
     def clean_text(self, text):
-        text = re.sub(r'```.*?```', '[Código omitido da leitura]', text, flags=re.DOTALL)
+        text = re.sub(r'```.*?```', '[Codigo omitido da leitura]', text, flags=re.DOTALL)
         text = text.replace("*", "")
         text = re.sub(r'#+\s+', '', text)
         text = re.sub(r'(\d+)\.\s+', r'\1, ', text)
@@ -30,61 +31,72 @@ class AquilaVoice:
                 self._device.stop()
             except:
                 pass
-        if self._generator:
-            try:
-                self._generator.close()
-            except:
-                pass
 
     async def speak(self, text):
-        cleaned_text = self.clean_text(text)
-        if not cleaned_text:
+        cleaned = self.clean_text(text)
+        if not cleaned:
             return
 
         self.is_speaking = True
-        fd, temp_path = tempfile.mkstemp(suffix=".mp3")
-        os.close(fd)
+        pcm_queue = queue.Queue(maxsize=20)
+
+        # Producer: baixa do edge-tts e decodifica cada chunk
+        async def producer():
+            communicate = edge_tts.Communicate(cleaned, self.voice)
+            async for chunk in communicate.stream():
+                if not self.is_speaking:
+                    break
+                if chunk["type"] == "audio":
+                    try:
+                        decoded = miniaudio.decode(chunk["data"], miniaudio.FileFormat.MP3)
+                        pcm_queue.put(decoded.samples)
+                    except Exception:
+                        pass
+            pcm_queue.put(None)
+
+        prod = asyncio.create_task(producer())
+
+        # Espera o primeiro chunk
+        first = None
+        for _ in range(300):
+            try:
+                first = pcm_queue.get(timeout=0.1)
+                break
+            except queue.Empty:
+                continue
+
+        if first is None or not self.is_speaking:
+            return
+
+        # Generator que toca os chunks assim que chegam
+        def gen():
+            yield first
+            while self.is_speaking:
+                try:
+                    chunk = pcm_queue.get(timeout=0.1)
+                    if chunk is None:
+                        break
+                    yield chunk
+                except queue.Empty:
+                    continue
+
+        self._device = miniaudio.PlaybackDevice()
+        self._device.start(gen())
+
+        # Aguarda o produtor terminar
+        await prod
+
+        # Drena o queue
+        while self.is_speaking:
+            try:
+                chunk = pcm_queue.get(timeout=0.5)
+                if chunk is None:
+                    break
+            except queue.Empty:
+                break
 
         try:
-            communicate = edge_tts.Communicate(cleaned_text, self.voice)
-            await communicate.save(temp_path)
-
-            if not self.is_speaking:
-                return
-
-            info = miniaudio.get_file_info(temp_path)
-            duration = info.num_frames / info.sample_rate
-
-            self._generator = miniaudio.stream_file(temp_path)
-            next(self._generator)
-
-            self._device = miniaudio.PlaybackDevice()
-            self._device.start(self._generator)
-
-            slept = 0.0
-            while slept < duration:
-                await asyncio.sleep(0.1)
-                slept += 0.1
-                if not self.is_speaking:
-                    self._device.stop()
-                    break
-
             self._device.stop()
-            self._generator.close()
-            self._generator = None
-
-        except Exception as e:
-            print(f"DEBUG: Erro no speak: {e}")
-
-        finally:
-            self.stop()
-            if os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except:
-                    pass
-
-# Para teste rápido:
-if __name__ == "__main__":
-    v = AquilaVoice()
-    asyncio.run(v.speak("Olá! Voltamos para a voz da Thalita no Edge TTS para maior rapidez."))
+        except:
+            pass
+        self._device = None

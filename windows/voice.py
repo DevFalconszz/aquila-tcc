@@ -1,94 +1,97 @@
 import os
 import re
 import asyncio
-import pygame
+import queue
+import time
 import edge_tts
-import tempfile
+import miniaudio
+import numpy as np
 
 class AquilaVoice:
     def __init__(self, voice="pt-BR-ThalitaNeural"):
         self.voice = voice
         self.is_speaking = False
-        # Inicializa o mixer apenas se não estiver inicializado
-        if not pygame.mixer.get_init():
-            pygame.mixer.init()
+        self._device = None
 
     def clean_text(self, text):
-        """Limpa o texto para uma fala mais natural, removendo artefatos de markdown."""
-        # Remove blocos de código (não faz sentido ler código fonte)
-        text = re.sub(r'```.*?```', '[Código omitido da leitura]', text, flags=re.DOTALL)
-        
-        # Remove asteriscos (negrito/itálico)
+        text = re.sub(r'```.*?```', '[Codigo omitido da leitura]', text, flags=re.DOTALL)
         text = text.replace("*", "")
-        
-        # Remove hashtags de títulos
         text = re.sub(r'#+\s+', '', text)
-        
-        # Melhora a leitura de listas: muda "1." para apenas o número ou remove
         text = re.sub(r'(\d+)\.\s+', r'\1, ', text)
-        
-        # Remove outros símbolos comuns de markdown
         text = text.replace("`", "")
         text = text.replace(">", "")
         text = text.replace("- ", ", ")
-        
-        # Remove links
         text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text)
-        
         return text.strip()
 
     def stop(self):
-        """Interrompe a fala atual."""
-        if pygame.mixer.music.get_busy():
-            pygame.mixer.music.stop()
-        pygame.mixer.music.unload()
         self.is_speaking = False
+        if self._device:
+            try:
+                self._device.stop()
+            except:
+                pass
 
     async def speak(self, text):
-        """Converte texto em fala e reproduz de forma assíncrona."""
-        cleaned_text = self.clean_text(text)
-        if not cleaned_text:
+        cleaned = self.clean_text(text)
+        if not cleaned:
             return
 
         self.is_speaking = True
-        
-        # Cria um arquivo temporário único
-        fd, temp_path = tempfile.mkstemp(suffix=".mp3")
-        os.close(fd)
+        pcm_queue = queue.Queue(maxsize=20)
+
+        async def producer():
+            communicate = edge_tts.Communicate(cleaned, self.voice)
+            async for chunk in communicate.stream():
+                if not self.is_speaking:
+                    break
+                if chunk["type"] == "audio":
+                    try:
+                        decoded = miniaudio.decode(chunk["data"], miniaudio.FileFormat.MP3)
+                        pcm_queue.put(decoded.samples)
+                    except Exception:
+                        pass
+            pcm_queue.put(None)
+
+        prod = asyncio.create_task(producer())
+
+        first = None
+        for _ in range(300):
+            try:
+                first = pcm_queue.get(timeout=0.1)
+                break
+            except queue.Empty:
+                continue
+
+        if first is None or not self.is_speaking:
+            return
+
+        def gen():
+            yield first
+            while self.is_speaking:
+                try:
+                    chunk = pcm_queue.get(timeout=0.1)
+                    if chunk is None:
+                        break
+                    yield chunk
+                except queue.Empty:
+                    continue
+
+        self._device = miniaudio.PlaybackDevice()
+        self._device.start(gen())
+
+        await prod
+
+        while self.is_speaking:
+            try:
+                chunk = pcm_queue.get(timeout=0.5)
+                if chunk is None:
+                    break
+            except queue.Empty:
+                break
 
         try:
-            # 1. Gera o áudio via Edge TTS (rápido e online)
-            communicate = edge_tts.Communicate(cleaned_text, self.voice)
-            await communicate.save(temp_path)
-
-            # Verificação de interrupção
-            if not self.is_speaking:
-                return
-
-            # 2. Carrega e reproduz o áudio
-            pygame.mixer.music.load(temp_path)
-            pygame.mixer.music.play()
-
-            # 3. Aguarda o término da reprodução sem bloquear o loop
-            while pygame.mixer.music.get_busy():
-                await asyncio.sleep(0.1)
-                if not self.is_speaking:
-                    pygame.mixer.music.stop()
-                    break
-        
-        except Exception as e:
-            print(f"DEBUG: Erro no speak: {e}")
-        
-        finally:
-            self.stop()
-            # Garante a remoção do arquivo temporário
-            if os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except:
-                    pass
-
-# Para teste rápido:
-if __name__ == "__main__":
-    v = AquilaVoice()
-    asyncio.run(v.speak("Olá! Voltamos para a voz da Thalita no Edge TTS para maior rapidez."))
+            self._device.stop()
+        except:
+            pass
+        self._device = None
