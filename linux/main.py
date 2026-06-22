@@ -29,8 +29,9 @@ with contextlib.redirect_stderr(open(os.devnull, 'w')):
     import threading
     from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                  QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-    from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
-    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap
+from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
+from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter
+from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
     import base64
     import io
 # ------------------------------------------------
@@ -240,6 +241,47 @@ class AquilaWorker(QThread):
         # Este método será substituído dinamicamente no main.py
         pass
 
+class ActionLog:
+    def __init__(self, path=os.path.expanduser("~/.aquila_action_log.json")):
+        self.path = path
+        self.actions = []
+        self._load()
+
+    def _load(self):
+        import json
+        try:
+            with open(self.path) as f:
+                self.actions = json.load(f)
+        except:
+            self.actions = []
+
+    def _save(self):
+        import json
+        try:
+            with open(self.path, "w") as f:
+                json.dump(self.actions[-100:], f, indent=2)
+        except:
+            pass
+
+    def add(self, action_type, detail, result=None):
+        self.actions.append({
+            "timestamp": datetime.now().isoformat(),
+            "type": action_type,
+            "detail": detail,
+            "result": result
+        })
+        self._save()
+
+    def last(self, n=5):
+        return self.actions[-n:]
+
+    def undo_last(self):
+        if self.actions:
+            last = self.actions.pop()
+            self._save()
+            return last
+        return None
+
 class AquilaChat(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -262,6 +304,29 @@ class AquilaChat(QMainWindow):
                 os.makedirs("docs")
             log_event("INFO", "Carregando base de conhecimento (RAG)...")
             self.brain.index_documents("docs")
+
+    def _setup_autostart(self, enable=True):
+        autostart_dir = os.path.expanduser("~/.config/autostart")
+        desktop_file = os.path.join(autostart_dir, "aquila.desktop")
+        if enable:
+            os.makedirs(autostart_dir, exist_ok=True)
+            script_path = os.path.abspath(sys.argv[0])
+            with open(desktop_file, "w") as f:
+                f.write(f"""[Desktop Entry]
+Type=Application
+Name=Áquila IA
+Exec=python3 {script_path}
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+""")
+            log_event("SUCCESS", "Áquila configurada para iniciar com o sistema.")
+        else:
+            try:
+                os.remove(desktop_file)
+                log_event("INFO", "Auto-início removido.")
+            except:
+                pass
 
     def _show_onboarding(self):
         flag = os.path.expanduser("~/.aquila_onboarding_done")
@@ -450,11 +515,85 @@ Vamos comecar! Pergunte o que precisar.
 
         self.chat_display.append("<b>Áquila:</b> Olá! Como posso ajudar?")
 
+        self._init_tray()
+        self._text_only_mode = False
+        self._action_log = ActionLog()
+
         self.setMouseTracking(True)
         self.central_widget.setMouseTracking(True)
         self._dragging = False
         self._resizing_edge = None
         self._drag_pos = None
+
+    def _init_tray(self):
+        self.tray_icon = QSystemTrayIcon(self)
+        icon = QIcon.fromTheme("dialog-information")
+        if icon.isNull():
+            pix = QPixmap(32, 32)
+            pix.fill(QColor(0, 120, 212))
+            icon = QIcon(pix)
+        self.tray_icon.setIcon(icon)
+        self.tray_icon.setToolTip("Áquila IA")
+
+        tray_menu = QMenu()
+        show_action = QAction("Mostrar/Esconder", self)
+        show_action.triggered.connect(self._toggle_visibility)
+        tray_menu.addAction(show_action)
+
+        self.tray_text_only = QAction("Modo só texto", self)
+        self.tray_text_only.setCheckable(True)
+        self.tray_text_only.triggered.connect(self._toggle_text_only)
+        tray_menu.addAction(self.tray_text_only)
+
+        self.tray_autostart = QAction("Iniciar com o sistema", self)
+        self.tray_autostart.setCheckable(True)
+        exists = os.path.exists(os.path.expanduser("~/.config/autostart/aquila.desktop"))
+        self.tray_autostart.setChecked(exists)
+        self.tray_autostart.triggered.connect(self._toggle_autostart)
+        tray_menu.addAction(self.tray_autostart)
+
+        tray_menu.addSeparator()
+
+        quit_action = QAction("Sair", self)
+        quit_action.triggered.connect(self.exit_app)
+        tray_menu.addAction(quit_action)
+
+        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.activated.connect(self._on_tray_activated)
+        self.tray_icon.show()
+
+    def _toggle_visibility(self):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show()
+            self.raise_()
+
+    def _toggle_text_only(self, checked=None):
+        if checked is not None:
+            self._text_only_mode = checked
+        else:
+            self._text_only_mode = not self._text_only_mode
+        self.tray_text_only.setChecked(self._text_only_mode)
+        log_event("INFO", f"Modo texto: {'ativado' if self._text_only_mode else 'desativado'}")
+
+    def _toggle_autostart(self, checked):
+        self._setup_autostart(checked)
+        self.tray_autostart.setChecked(checked)
+
+    def _on_tray_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self._toggle_visibility()
+
+    def closeEvent(self, event):
+        event.ignore()
+        self.hide()
+        self.tray_icon.showMessage(
+            "Áquila IA",
+            "A Áquila continua rodando na bandeja.",
+            QSystemTrayIcon.MessageIcon.Information,
+            2000
+        )
 
     def toggle_fullscreen(self):
         if self.isMaximized():
@@ -471,6 +610,10 @@ Vamos comecar! Pergunte o que precisar.
         if hasattr(self, 'worker') and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait()
+        try:
+            self.tray_icon.hide()
+        except:
+            pass
         QApplication.quit()
         sys.exit(0)
 
@@ -584,6 +727,7 @@ Vamos comecar! Pergunte o que precisar.
             self.worker.speech_started_signal.connect(self.on_speech_started)
             self.worker.finished_signal.connect(self.on_response_finished)
             self.worker.start()
+            self._action_log.add("pergunta", text)
 
     @pyqtSlot()
     def _show_notification(self):
@@ -626,17 +770,14 @@ Vamos comecar! Pergunte o que precisar.
         # Primeiro emite o texto para a interface
         worker.text_received_signal.emit(response)
         
-        # Emite sinal que a fala vai começar
-        worker.speech_started_signal.emit()
-        
-        # Depois processa a voz
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            # Garante que a fala aconteça
-            loop.run_until_complete(worker.voice.speak(response))
-        except Exception as e:
-            log_event("ERROR", f"Erro na fala: {e}")
+        if not self._text_only_mode:
+            worker.speech_started_signal.emit()
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(worker.voice.speak(response))
+            except Exception as e:
+                log_event("ERROR", f"Erro na fala: {e}")
 
         if worker._is_running:
             worker.finished_signal.emit(response)
