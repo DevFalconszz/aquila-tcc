@@ -556,17 +556,35 @@ class AquilaChat(QMainWindow):
         if hasattr(self, '_last_img'):
             self.notification = CaptureNotification(self._last_img)
 
+    def _needs_vision(self, question):
+        q = question.lower()
+        keywords = [
+            "tela", "print", "screenshot", "captura", "monitor", "display",
+            "ver", "olhar", "mostrar", "exibir", "aparece", "aparecer",
+            "janela", "botao", "icone", "menu", "interface", "navegador",
+            "abrir", "explorer", "firefox", "chrome", "terminal", "arquivo",
+            "erro", "pop.up", "notificacao", "imagem", "foto", "fundo",
+            "papel de parede", "area de trabalho", "desktop",
+            "atalho", "pasta", "downloads", "documentos",
+        ]
+        return any(k in q for k in keywords)
+
     def worker_run_override(self, worker, flash_callback):
         if not worker._is_running: return
         log_event("INFO", f"Processando: '{worker.question}'")
 
-        screen_text = worker.vision.get_text_from_screen()
+        needs_vision = self._needs_vision(worker.question)
+        screen_text = ""
+        if needs_vision:
+            log_event("INFO", "Capturando tela para contexto visual...")
+            screen_text = worker.vision.get_text_from_screen()
+        else:
+            log_event("INFO", "Comando nao requer contexto visual.")
 
-        # O Cérebro decide se precisa de visão
         response = worker.brain.ask(
             worker.question,
             screen_context=screen_text,
-            vision_callback=flash_callback
+            vision_callback=flash_callback if needs_vision else None
         )
 
         if not worker._is_running: return
