@@ -27,11 +27,11 @@ with contextlib.redirect_stderr(open(os.devnull, 'w')):
     import markdown
     import asyncio
     import threading
-    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
+    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                  QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
-from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter
-from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
+    from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
+    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter
+    from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
     import base64
     import io
 # ------------------------------------------------
