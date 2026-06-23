@@ -108,6 +108,7 @@ def log_event(level, message, data=None):
 from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
+from character import CharacterWidget
 
 class CaptureNotification(QWidget):
     """Um popup moderno que aparece no canto superior esquerdo e desliza para baixo ao sumir."""
@@ -561,6 +562,8 @@ Vamos comecar! Pergunte o que precisar.
         self.chat_display.append("<b>Áquila:</b> Olá! Como posso ajudar?")
 
         self._init_tray()
+        self.character = CharacterWidget()
+        self.character.show()
         self._text_only_mode = False
         self._action_log = ActionLog()
 
@@ -644,6 +647,7 @@ Vamos comecar! Pergunte o que precisar.
     def closeEvent(self, event):
         event.ignore()
         self.hide()
+        self.character.hide()
         self.tray_icon.showMessage(
             "Áquila IA",
             "A Áquila continua rodando na bandeja.",
@@ -669,6 +673,7 @@ Vamos comecar! Pergunte o que precisar.
             self.tray_icon.hide()
         except:
             pass
+        self.character.close()
         QApplication.quit()
         sys.exit(0)
 
@@ -859,6 +864,7 @@ Vamos comecar! Pergunte o que precisar.
     def on_speech_started(self):
         if hasattr(self, 'status_widget'):
             self.status_widget.set_state("speaking")
+        self.character.set_speaking()
 
     def on_response_finished(self, response):
         # Remove animação de status
@@ -866,6 +872,7 @@ Vamos comecar! Pergunte o que precisar.
             self.status_widget.deleteLater()
             del self.status_widget
 
+        self.character.set_idle()
         self.input_field.setEnabled(True)
         self.input_field.setFocus()
         self.stop_btn.hide()
