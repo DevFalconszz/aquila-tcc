@@ -1,11 +1,10 @@
 import os
 import re
+import tempfile
 import asyncio
-import queue
-import time
+import threading
 import edge_tts
 import miniaudio
-import numpy as np
 
 class AquilaVoice:
     def __init__(self, voice="pt-BR-ThalitaNeural"):
@@ -38,60 +37,52 @@ class AquilaVoice:
             return
 
         self.is_speaking = True
-        pcm_queue = queue.Queue(maxsize=20)
 
-        async def producer():
-            communicate = edge_tts.Communicate(cleaned, self.voice)
-            async for chunk in communicate.stream():
-                if not self.is_speaking:
-                    break
-                if chunk["type"] == "audio":
-                    try:
-                        decoded = miniaudio.decode(chunk["data"], miniaudio.FileFormat.MP3)
-                        pcm_queue.put(decoded.samples)
-                    except Exception:
-                        pass
-            pcm_queue.put(None)
+        fd, path = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
 
-        prod = asyncio.create_task(producer())
+        done = threading.Event()
 
-        first = None
-        for _ in range(300):
-            try:
-                first = pcm_queue.get(timeout=0.1)
-                break
-            except queue.Empty:
-                continue
-
-        if first is None or not self.is_speaking:
-            return
-
-        def gen():
-            yield first
-            while self.is_speaking:
+        class _TrackedGen:
+            def __init__(self, gen):
+                self.gen = gen
+            def __next__(self):
+                return next(self.gen)
+            def send(self, v):
                 try:
-                    chunk = pcm_queue.get(timeout=0.1)
-                    if chunk is None:
-                        break
-                    yield chunk
-                except queue.Empty:
-                    continue
-
-        self._device = miniaudio.PlaybackDevice()
-        self._device.start(gen())
-
-        await prod
-
-        while self.is_speaking:
-            try:
-                chunk = pcm_queue.get(timeout=0.5)
-                if chunk is None:
-                    break
-            except queue.Empty:
-                break
+                    return self.gen.send(v)
+                except StopIteration:
+                    done.set()
+                    raise
 
         try:
-            self._device.stop()
-        except:
+            communicate = edge_tts.Communicate(cleaned, self.voice)
+            await communicate.save(path)
+
+            if not self.is_speaking:
+                return
+
+            gen = _TrackedGen(miniaudio.stream_file(path))
+            next(gen)
+            self._device = miniaudio.PlaybackDevice()
+            self._device.start(gen)
+
+            while self.is_speaking and not done.is_set():
+                await asyncio.sleep(0.1)
+
+            await asyncio.sleep(0.3)
+
+            try:
+                self._device.stop()
+            except:
+                pass
+            self._device = None
+        except asyncio.CancelledError:
             pass
-        self._device = None
+        except Exception:
+            pass
+        finally:
+            try:
+                os.unlink(path)
+            except:
+                pass

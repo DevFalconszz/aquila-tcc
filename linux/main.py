@@ -665,7 +665,6 @@ Vamos comecar! Pergunte o que precisar.
         log_event("INFO", "Encerrando sistema...")
         if hasattr(self, 'worker') and self.worker.isRunning():
             self.worker.stop()
-            self.worker.wait()
         try:
             self.tray_icon.hide()
         except:
