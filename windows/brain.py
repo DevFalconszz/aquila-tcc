@@ -20,6 +20,22 @@ except ImportError:
     _HAS_RAG = False
     gw = None
 
+def _find_opencode():
+    import shutil
+    exe = shutil.which("opencode")
+    if exe:
+        return exe
+    for candidate in [
+        os.path.join(os.environ.get("APPDATA", ""), "npm", "opencode.cmd"),
+        os.path.join(os.environ.get("APPDATA", ""), "npm", "opencode"),
+        "opencode.cmd",
+    ]:
+        if os.path.isfile(candidate):
+            return candidate
+    return "opencode"
+
+_OPENCODE_CMD = _find_opencode()
+
 class AquilaBrain:
     def __init__(self):
         self.db_path = "./chroma_db"
@@ -166,7 +182,7 @@ Pergunta do Usuario:
 {question}"""
 
         cmd = [
-            "opencode", "run", full_prompt,
+            _OPENCODE_CMD, "run", full_prompt,
             "--agent", "aquila-windows",
             "--format", "json",
             "--dangerously-skip-permissions"
