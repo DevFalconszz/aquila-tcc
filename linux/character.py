@@ -6,12 +6,13 @@ from PyQt6.QtGui import QPainter, QPixmap, QFont
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 
-SUBTITLE_HEIGHT = 50
-
 class CharacterWidget(QWidget):
     def __init__(self, size=180):
         super().__init__()
         self._size = size
+        self._base_height = size
+        self._full_height = size + 80
+        self._subtitle_active = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
@@ -25,24 +26,24 @@ class CharacterWidget(QWidget):
         self.current_frames = self.idle_frames
         self.current_idx = 0
 
-        self.resize(size, size + SUBTITLE_HEIGHT)
+        self.resize(size, self._base_height)
+        self._position_bottom_left()
 
         self.subtitle_label = QLabel(self)
         self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.subtitle_label.setTextFormat(Qt.TextFormat.RichText)
+        self.subtitle_label.setWordWrap(True)
         self.subtitle_label.setStyleSheet("""
             QLabel {
                 color: white;
-                font-size: 16px;
-                font-weight: bold;
-                background: rgba(0, 0, 0, 120);
+                font-size: 15px;
+                background: rgba(0, 0, 0, 100);
                 border-radius: 8px;
-                padding: 4px 10px;
+                padding: 6px 12px;
             }
         """)
-        self.subtitle_label.setWordWrap(True)
+        self.subtitle_label.setFixedWidth(350)
         self.subtitle_label.hide()
-
-        self._position_bottom_left()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._next_frame)
@@ -52,7 +53,7 @@ class CharacterWidget(QWidget):
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
         self._word_timings = []
-        self._subtitle_start = 0
+        self._subtitle_elapsed = 0
         self._last_word_idx = -1
 
     def _asset_path(self, *parts):
@@ -89,15 +90,21 @@ class CharacterWidget(QWidget):
         self._word_timings = word_timings
         self._last_word_idx = -1
         if not word_timings:
-            self.subtitle_label.hide()
             return
-        self._subtitle_start = 0
+        self._subtitle_active = True
+        self._subtitle_elapsed = 0
+        self.resize(self._size, self._full_height)
+        self._position_bottom_left()
+        self.subtitle_label.show()
         self._subtitle_timer.start()
 
     def hide_subtitle(self):
         self._subtitle_timer.stop()
         self.subtitle_label.hide()
         self._word_timings = []
+        self._subtitle_active = False
+        self.resize(self._size, self._base_height)
+        self._position_bottom_left()
 
     def hide_character(self):
         self.hide()
@@ -107,13 +114,8 @@ class CharacterWidget(QWidget):
     def _update_subtitle(self):
         if not self._word_timings:
             return
-
-        if self._subtitle_start == 0:
-            self._subtitle_start = 1
-            return
-
-        self._subtitle_start += 50
-        elapsed = self._subtitle_start
+        self._subtitle_elapsed += 50
+        elapsed = self._subtitle_elapsed
 
         idx = 0
         for i, (_, start_ms, end_ms) in enumerate(self._word_timings):
@@ -126,17 +128,22 @@ class CharacterWidget(QWidget):
         if idx != self._last_word_idx:
             self._last_word_idx = idx
             if idx < len(self._word_timings):
-                word = self._word_timings[idx][0]
-                self.subtitle_label.setText(word)
-                self.subtitle_label.adjustSize()
-                lw = self.subtitle_label.width()
-                lh = self.subtitle_label.height()
-                cx = (self.width() - lw) // 2
-                cy = self._size + (SUBTITLE_HEIGHT - lh) // 2
-                self.subtitle_label.move(max(0, cx), max(0, cy))
-                self.subtitle_label.show()
+                parts = []
+                for i, (word, _, _) in enumerate(self._word_timings):
+                    if i < idx:
+                        parts.append(f'<span style="color: rgba(255,255,255,0.5);">{word}</span>')
+                    elif i == idx:
+                        parts.append(f'<span style="color: #00d4ff; font-weight: bold;">{word}</span>')
+                    else:
+                        parts.append(f'<span style="color: rgba(255,255,255,0.8);">{word}</span>')
+                html = " ".join(parts)
+                self.subtitle_label.setText(html)
 
-        if elapsed >= self._word_timings[-1][2]:
+                lh = self.subtitle_label.height()
+                cy = self._size + (self._full_height - self._size - lh) // 2
+                self.subtitle_label.move(0, max(0, cy))
+
+        if elapsed >= self._word_timings[-1][2] + 1500:
             self.hide_subtitle()
 
     def _next_frame(self):
