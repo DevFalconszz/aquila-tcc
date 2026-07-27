@@ -1,18 +1,20 @@
 import os
-import sys
+import re
+import html as htmlmod
 from PyQt6.QtWidgets import QWidget, QApplication, QLabel
 from PyQt6.QtCore import Qt, QTimer, QElapsedTimer
 from PyQt6.QtGui import QPainter, QPixmap, QFont
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 
+SUB_WIDTH = 380
+
 class CharacterWidget(QWidget):
     def __init__(self, size=180):
         super().__init__()
         self._size = size
         self._base_height = size
-        self._full_height = size + 80
-        self._subtitle_active = False
+        self._full_height = size + 100
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
@@ -35,14 +37,15 @@ class CharacterWidget(QWidget):
         self.subtitle_label.setWordWrap(True)
         self.subtitle_label.setStyleSheet("""
             QLabel {
-                color: white;
-                font-size: 15px;
-                background: rgba(0, 0, 0, 100);
-                border-radius: 8px;
-                padding: 6px 12px;
+                color: rgba(255, 255, 255, 0.85);
+                font-size: 14px;
+                background: rgba(0, 0, 0, 90);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
             }
         """)
-        self.subtitle_label.setFixedWidth(350)
+        self.subtitle_label.setFixedWidth(SUB_WIDTH)
         self.subtitle_label.hide()
 
         self.timer = QTimer(self)
@@ -53,6 +56,8 @@ class CharacterWidget(QWidget):
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
         self._word_timings = []
+        self._original_text = ""
+        self._word_ranges = []
         self._subtitle_elapsed = QElapsedTimer()
         self._last_word_idx = -1
 
@@ -86,11 +91,32 @@ class CharacterWidget(QWidget):
         self.timer.setInterval(250)
         self.timer.start()
 
-    def show_subtitles(self, word_timings):
+    def _compute_word_ranges(self, text, timings):
+        text_words = re.findall(r'\S+', text)
+        ranges = []
+        ti = 0
+        for tw, _, _ in timings:
+            clean_tw = re.sub(r'\W', '', tw).lower()
+            while ti < len(text_words):
+                clean_tw2 = re.sub(r'\W', '', text_words[ti]).lower()
+                if clean_tw == clean_tw2:
+                    start = text.index(text_words[ti], ranges[-1][1] if ranges else 0)
+                    end = start + len(text_words[ti])
+                    ranges.append((start, end))
+                    ti += 1
+                    break
+                ti += 1
+            else:
+                ranges.append((0, 0))
+        return ranges
+
+    def show_subtitles(self, word_timings, original_text=""):
         self._word_timings = word_timings
+        self._original_text = original_text
         self._last_word_idx = -1
         if not word_timings:
             return
+        self._word_ranges = self._compute_word_ranges(original_text, word_timings)
         self._subtitle_active = True
         self._subtitle_elapsed.start()
         self.resize(self._size, self._full_height)
@@ -102,6 +128,8 @@ class CharacterWidget(QWidget):
         self._subtitle_timer.stop()
         self.subtitle_label.hide()
         self._word_timings = []
+        self._original_text = ""
+        self._word_ranges = []
         self._subtitle_active = False
         self.resize(self._size, self._base_height)
         self._position_bottom_left()
@@ -126,21 +154,24 @@ class CharacterWidget(QWidget):
 
         if idx != self._last_word_idx:
             self._last_word_idx = idx
-            if idx < len(self._word_timings):
-                parts = []
-                for i, (word, _, _) in enumerate(self._word_timings):
-                    if i < idx:
-                        parts.append(f'<span style="color: rgba(255,255,255,0.5);">{word}</span>')
-                    elif i == idx:
-                        parts.append(f'<span style="color: #00d4ff; font-weight: bold;">{word}</span>')
-                    else:
-                        parts.append(f'<span style="color: rgba(255,255,255,0.8);">{word}</span>')
-                html = " ".join(parts)
+            if idx < len(self._word_ranges) and self._word_ranges[idx] != (0, 0):
+                r = self._word_ranges[idx]
+                text = self._original_text
+                before = htmlmod.escape(text[:r[0]])
+                current = htmlmod.escape(text[r[0]:r[1]])
+                after = htmlmod.escape(text[r[1]:])
+                html = (
+                    f'<span style="color: rgba(255,255,255,0.45);">{before}</span>'
+                    f'<span style="color: #00d4ff; font-weight: bold;">{current}</span>'
+                    f'<span style="color: rgba(255,255,255,0.8);">{after}</span>'
+                )
                 self.subtitle_label.setText(html)
 
                 lh = self.subtitle_label.height()
+                lw = self.subtitle_label.width()
+                cx = (SUB_WIDTH - lw) // 2
                 cy = self._size + (self._full_height - self._size - lh) // 2
-                self.subtitle_label.move(0, max(0, cy))
+                self.subtitle_label.move(max(0, cx), max(0, cy))
 
         if elapsed >= self._word_timings[-1][2] + 1500:
             self.hide_subtitle()
