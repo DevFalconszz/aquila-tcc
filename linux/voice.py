@@ -34,7 +34,7 @@ class AquilaVoice:
     async def speak(self, text):
         cleaned = self.clean_text(text)
         if not cleaned:
-            return
+            return []
 
         self.is_speaking = True
 
@@ -55,12 +55,35 @@ class AquilaVoice:
                     done.set()
                     raise
 
-        try:
-            communicate = edge_tts.Communicate(cleaned, self.voice)
-            await communicate.save(path)
+        word_timings = []
+        audio_chunks = []
 
-            if not self.is_speaking:
-                return
+        try:
+            communicate = edge_tts.Communicate(
+                cleaned, self.voice, boundary="WordBoundary"
+            )
+
+            async for chunk in communicate.stream():
+                if not self.is_speaking:
+                    break
+                t = chunk["type"]
+                if t == "WordBoundary":
+                    offset_ms = chunk["offset"] // 10000
+                    duration_ms = chunk["duration"] // 10000
+                    word_timings.append((chunk["text"], offset_ms, offset_ms + duration_ms))
+                elif t == "audio":
+                    audio_chunks.append(chunk["data"])
+
+            if not self.is_speaking or not audio_chunks:
+                try:
+                    os.unlink(path)
+                except:
+                    pass
+                return []
+
+            with open(path, "wb") as f:
+                for c in audio_chunks:
+                    f.write(c)
 
             gen = _TrackedGen(miniaudio.stream_file(path))
             next(gen)
@@ -77,10 +100,12 @@ class AquilaVoice:
             except:
                 pass
             self._device = None
+
+            return word_timings
         except asyncio.CancelledError:
-            pass
+            return []
         except Exception:
-            pass
+            return []
         finally:
             try:
                 os.unlink(path)

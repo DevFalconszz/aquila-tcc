@@ -246,6 +246,7 @@ class AquilaWorker(QThread):
     finished_signal = pyqtSignal(str)
     text_received_signal = pyqtSignal(str)
     speech_started_signal = pyqtSignal()
+    subtitle_signal = pyqtSignal(list)
 
     def __init__(self, brain, vision, voice, question):
         super().__init__()
@@ -785,6 +786,7 @@ Vamos comecar! Pergunte o que precisar.
 
             self.worker.text_received_signal.connect(self.on_text_received)
             self.worker.speech_started_signal.connect(self.on_speech_started)
+            self.worker.subtitle_signal.connect(self.on_subtitle_timings)
             self.worker.finished_signal.connect(self.on_response_finished)
             self.worker.start()
             self._action_log.add("pergunta", text)
@@ -835,9 +837,11 @@ Vamos comecar! Pergunte o que precisar.
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
-                loop.run_until_complete(worker.voice.speak(response))
+                timings = loop.run_until_complete(worker.voice.speak(response))
+                worker.subtitle_signal.emit(timings)
             except Exception as e:
                 log_event("ERROR", f"Erro na fala: {e}")
+                worker.subtitle_signal.emit([])
 
         if worker._is_running:
             worker.finished_signal.emit(response)
@@ -865,6 +869,9 @@ Vamos comecar! Pergunte o que precisar.
         if hasattr(self, 'status_widget'):
             self.status_widget.set_state("speaking")
         self.character.set_speaking()
+
+    def on_subtitle_timings(self, timings):
+        self.character.show_subtitles(timings)
 
     def on_response_finished(self, response):
         # Remove animação de status
