@@ -12,7 +12,8 @@ class AquilaVoice:
         self.is_speaking = False
         self._device = None
 
-    def clean_text(self, text):
+    @staticmethod
+    def clean_text(text):
         text = re.sub(r'```.*?```', '[Codigo omitido da leitura]', text, flags=re.DOTALL)
         text = text.replace("*", "")
         text = re.sub(r'#+\s+', '', text)

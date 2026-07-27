@@ -1,31 +1,40 @@
-import warnings
-warnings.filterwarnings("ignore")
-
 import os
 import sys
-import markdown
+import contextlib
 
-# --- SILENCE TERMINAL JUNK ---
-os.environ['PYTHONWARNINGS'] = 'ignore'
-os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
-os.environ['TOKENIZERS_PARALLELISM'] = 'false'
-os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
-os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+# --- SILENCE ALL STARTUP NOISE (Process Level) ---
+with contextlib.redirect_stderr(open(os.devnull, 'w')):
+    import warnings
+    import logging
+    
+    os.environ['PYTHONWARNINGS'] = 'ignore'
+    os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
+    os.environ['TOKENIZERS_PARALLELISM'] = 'false'
+    os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
+    os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+    os.environ['HF_HUB_OFFLINE'] = '0'
+    os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
+    os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
+    os.environ['LANGCHAIN_VERBOSE'] = 'false'
 
-import logging
-# Suppress warnings at the highest level
-logging.getLogger("transformers").setLevel(logging.ERROR)
-logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
-logging.getLogger("langchain").setLevel(logging.ERROR)
-# -----------------------------
-
-import asyncio
-import threading
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
-                             QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
-from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QMetaObject
-from PyQt6.QtGui import QFont, QColor, QIcon, QAction, QPainter, QPixmap, QShortcut, QKeySequence
-from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
+    warnings.filterwarnings("ignore")
+    logging.getLogger("transformers").setLevel(logging.ERROR)
+    logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+    logging.getLogger("langchain").setLevel(logging.ERROR)
+    logging.getLogger("chromadb").setLevel(logging.ERROR)
+    
+    # Importar bibliotecas pesadas dentro do silêncio
+    import markdown
+    import asyncio
+    import threading
+    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+                                 QTextEdit, QLineEdit, QPushButton, QHBoxLayout, QLabel, QFrame)
+    from PyQt6.QtCore import Qt, pyqtSignal, QObject, QThread, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QMetaObject, pyqtSlot
+    from PyQt6.QtGui import QFont, QColor, QImage, QPixmap, QIcon, QAction, QPainter, QShortcut, QKeySequence
+    from PyQt6.QtWidgets import QSystemTrayIcon, QMenu
+    import base64
+    import io
+# ------------------------------------------------
 
 # Rich logging
 from rich.console import Console
@@ -52,11 +61,11 @@ def print_banner():
     info_table = Table(show_header=False, border_style="dim")
     info_table.add_row("Versão", "1.1.0")
     info_table.add_row("Motor", "OpenCode Zen")
-    info_table.add_row("Agente", "Áquila Windows (aquila-windows.md)")
+    info_table.add_row("Agente", "Áquila (aquila.md)")
     info_table.add_row("Voz", "Edge TTS (Thalita)")
     info_table.add_row("Visão", "EasyOCR + BLIP")
     info_table.add_row("Desenvolvedor", "Patrick Vagetti")
-    info_table.add_row("Ambiente", "Windows 11")
+    info_table.add_row("Ambiente", "Linux (Ubuntu 26.04)")
 
     console.print(Align.center(banner))
     console.print(Align.center(Panel(info_table, title="[bold white]SISTEMA INICIALIZADO[/]", border_style="blue", expand=False)))
@@ -101,54 +110,89 @@ from vision import AquilaVision
 from brain import AquilaBrain
 from character import CharacterWidget
 
-class VisualFlash(QWidget):
-    """Uma moldura azul clara que pisca nas bordas da tela para indicar o print."""
-    def __init__(self):
+class CaptureNotification(QWidget):
+    """Um popup moderno que aparece no canto superior esquerdo e desliza para baixo ao sumir."""
+    def __init__(self, pil_image):
         super().__init__()
+        # Removendo X11BypassWindowManagerHint por enquanto para ver se o gerenciador de janelas padrão resolve
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint | 
             Qt.WindowType.WindowStaysOnTopHint | 
-            Qt.WindowType.Tool |
-            Qt.WindowType.WindowTransparentForInput
+            Qt.WindowType.Tool
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # Desativando transparência de fundo temporariamente para debug (garantir que vemos algo)
+        # self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
-        # Pega a geometria total da tela
-        screen_geo = QApplication.primaryScreen().geometry()
-        self.setGeometry(screen_geo)
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(layout)
         
-        self.opacity = 1.0
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.fade_out)
-        self.timer.start(20)
+        self.container = QFrame()
+        self.container.setStyleSheet("""
+            QFrame {
+                background-color: #141414;
+                border: 2px solid #0078d4;
+                border-radius: 12px;
+            }
+        """)
+        container_layout = QVBoxLayout(self.container)
+        container_layout.setSpacing(10)
+        container_layout.setContentsMargins(15, 15, 15, 15)
+        
+        self.label = QLabel("📸 Tela Capturada")
+        self.label.setStyleSheet("color: white; font-weight: bold; font-size: 14px; border: none; background: transparent;")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        container_layout.addWidget(self.label)
+        
+        # Converte PIL Image para QPixmap
+        img_data = pil_image.convert("RGBA").tobytes("raw", "RGBA")
+        qimg = QImage(img_data, pil_image.width, pil_image.height, QImage.Format.Format_RGBA8888)
+        pixmap = QPixmap.fromImage(qimg)
+        
+        self.preview = QLabel()
+        self.preview.setPixmap(pixmap.scaled(240, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self.preview.setStyleSheet("border: 1px solid #444; border-radius: 6px; background: transparent;")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        container_layout.addWidget(self.preview)
+        
+        layout.addWidget(self.container)
+        
+        # Posicionamento inicial: Canto superior esquerdo
+        self.adjustSize()
+        self.target_x = 20
+        self.target_y = 20
+        self.move(self.target_x, self.target_y)
+        
+        log_event("INFO", f"Popup criado. Dimensões: {self.width()}x{self.height()} em ({self.x()}, {self.y()})")
+
+        self.setWindowOpacity(1.0) # Forçando opacidade total para teste
         self.show()
+        self.raise_()
+        
+        # Timer para iniciar a saída
+        self.exit_timer = QTimer(self)
+        self.exit_timer.setSingleShot(True)
+        self.exit_timer.timeout.connect(self.start_exit_animation)
+        self.exit_timer.start(3000) # 3 segundos
 
-    def paintEvent(self, event):
-        from PyQt6.QtGui import QPainter, QColor, QPen
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def start_exit_animation(self):
+        self.anim_group = QParallelAnimationGroup()
         
-        # Cor Azul Claro com a opacidade atual
-        color = QColor(0, 120, 212, int(self.opacity * 255))
+        self.slide_anim = QPropertyAnimation(self, b"pos")
+        self.slide_anim.setDuration(1000)
+        self.slide_anim.setStartValue(self.pos())
+        self.slide_anim.setEndValue(QPoint(self.x(), self.y() + 100))
+        self.slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         
-        # Desenha apenas uma moldura (border) grossa
-        pen = QPen(color)
-        border_width = 15
-        pen.setWidth(border_width)
-        painter.setPen(pen)
+        self.fade_out_anim = QPropertyAnimation(self, b"windowOpacity")
+        self.fade_out_anim.setDuration(1000)
+        self.fade_out_anim.setStartValue(1.0)
+        self.fade_out_anim.setEndValue(0.0)
         
-        # Retângulo da moldura ajustado para a espessura da linha
-        rect = self.rect().adjusted(border_width//2, border_width//2, -border_width//2, -border_width//2)
-        painter.drawRect(rect)
-
-    def fade_out(self):
-        self.opacity -= 0.05
-        if self.opacity <= 0:
-            self.timer.stop()
-            self.hide() # Esconde antes de fechar
-            self.close()
-            self.deleteLater() # Garante a limpeza da memória
-        self.update()
+        self.anim_group.addAnimation(self.slide_anim)
+        self.anim_group.addAnimation(self.fade_out_anim)
+        self.anim_group.finished.connect(self.close)
+        self.anim_group.start()
 
 class StatusLabel(QLabel):
     def __init__(self):
@@ -273,14 +317,63 @@ class AquilaChat(QMainWindow):
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
     def init_modules(self):
-        self.voice = AquilaVoice()
-        self.vision = AquilaVision()
-        self.brain = AquilaBrain()
-        
-        if not os.path.exists("docs"):
-            os.makedirs("docs")
-        log_event("INFO", "Carregando base de conhecimento (RAG)...")
-        self.brain.index_documents("docs")
+        # Redirect stderr to devnull to suppress persistent library noise during init
+        import contextlib
+        with contextlib.redirect_stderr(open(os.devnull, 'w')):
+            self.voice = AquilaVoice()
+            self.vision = AquilaVision()
+            self.brain = AquilaBrain()
+            
+            if not os.path.exists("docs"):
+                os.makedirs("docs")
+            log_event("INFO", "Carregando base de conhecimento (RAG)...")
+            self.brain.index_documents("docs")
+
+    def _setup_hotkey(self, enable=True):
+        self._hotkey_enabled = enable
+        self._shortcut.setEnabled(enable)
+        self.tray_hotkey.setChecked(enable)
+        if enable:
+            log_event("INFO", "Hotkey Ctrl+Shift+A ativada (funciona com a janela focada).")
+        else:
+            log_event("INFO", "Hotkey desativada.")
+
+    def _check_updates(self):
+        try:
+            from auto_update import check_for_updates
+            result = check_for_updates(timeout=3)
+            if result.get("available"):
+                msg = f"Nova versao **{result['version']}** disponivel! Baixe em: {result['url']}"
+                html = markdown.markdown(msg, extensions=['extra'])
+                styled = f"""<div style="margin-bottom: 15px; background: rgba(255,170,0,0.15); border-left: 3px solid #ffaa00; padding: 8px; border-radius: 6px;"><b style="color: #ffaa00;">Atualizacao:</b><div style="margin-top: 4px;">{html}</div></div>"""
+                self.chat_display.append(styled)
+            elif result.get("error"):
+                log_event("INFO", "Nao foi possivel verificar atualizacoes.")
+        except Exception as e:
+            log_event("INFO", f"Auto-update check: {e}")
+
+    def _setup_autostart(self, enable=True):
+        autostart_dir = os.path.expanduser("~/.config/autostart")
+        desktop_file = os.path.join(autostart_dir, "aquila.desktop")
+        if enable:
+            os.makedirs(autostart_dir, exist_ok=True)
+            script_path = os.path.abspath(sys.argv[0])
+            with open(desktop_file, "w") as f:
+                f.write(f"""[Desktop Entry]
+Type=Application
+Name=Áquila IA
+Exec=python3 {script_path}
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+""")
+            log_event("SUCCESS", "Áquila configurada para iniciar com o sistema.")
+        else:
+            try:
+                os.remove(desktop_file)
+                log_event("INFO", "Auto-início removido.")
+            except:
+                pass
 
     def _show_onboarding(self):
         flag = os.path.expanduser("~/.aquila_onboarding_done")
@@ -437,6 +530,14 @@ Vamos comecar! Pergunte o que precisar.
                 padding: 5px;
             }
         """)
+        self.chat_display.document().setDefaultStyleSheet("""
+            p { margin-top: 0px; margin-bottom: 10px; }
+            code { background-color: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
+            pre { background-color: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); }
+            ul, ol { margin-left: 20px; margin-top: 5px; margin-bottom: 5px; }
+            li { margin-bottom: 4px; }
+            strong { color: #0078d4; }
+        """)
         self.chat_layout.addWidget(self.chat_display)
 
         self.input_field = QLineEdit()
@@ -498,14 +599,14 @@ Vamos comecar! Pergunte o que precisar.
         self.tray_text_only.triggered.connect(self._toggle_text_only)
         tray_menu.addAction(self.tray_text_only)
 
-        self.tray_autostart = QAction("Iniciar com o Windows", self)
+        self.tray_autostart = QAction("Iniciar com o sistema", self)
         self.tray_autostart.setCheckable(True)
-        exists = self._check_autostart()
+        exists = os.path.exists(os.path.expanduser("~/.config/autostart/aquila.desktop"))
         self.tray_autostart.setChecked(exists)
         self.tray_autostart.triggered.connect(self._toggle_autostart)
         tray_menu.addAction(self.tray_autostart)
 
-        self.tray_hotkey = QAction("Hotkey Ctrl+Shift+A", self)
+        self.tray_hotkey = QAction("Hotkey Ctrl+Shift+A (janela focada)", self)
         self.tray_hotkey.setCheckable(True)
         self.tray_hotkey.setChecked(False)
         self.tray_hotkey.triggered.connect(self._setup_hotkey)
@@ -539,60 +640,6 @@ Vamos comecar! Pergunte o que precisar.
     def _toggle_autostart(self, checked):
         self._setup_autostart(checked)
         self.tray_autostart.setChecked(checked)
-
-    def _check_autostart(self):
-        try:
-            import winreg
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ)
-            try:
-                val, _ = winreg.QueryValueEx(key, "AquilaIA")
-                winreg.CloseKey(key)
-                return os.path.exists(val.strip('"'))
-            except:
-                winreg.CloseKey(key)
-                return False
-        except:
-            return False
-
-    def _setup_hotkey(self, enable=True):
-        self._hotkey_enabled = enable
-        self._shortcut.setEnabled(enable)
-        self.tray_hotkey.setChecked(enable)
-        if enable:
-            log_event("INFO", "Hotkey Ctrl+Shift+A ativada.")
-        else:
-            log_event("INFO", "Hotkey desativada.")
-
-    def _check_updates(self):
-        try:
-            from auto_update import check_for_updates
-            result = check_for_updates(timeout=3)
-            if result.get("available"):
-                msg = f"Nova versao **{result['version']}** disponivel! Baixe em: {result['url']}"
-                html = markdown.markdown(msg, extensions=['extra'])
-                styled = f"""<div style="margin-bottom: 15px; background: rgba(255,170,0,0.15); border-left: 3px solid #ffaa00; padding: 8px; border-radius: 6px;"><b style="color: #ffaa00;">Atualizacao:</b><div style="margin-top: 4px;">{html}</div></div>"""
-                self.chat_display.append(styled)
-            elif result.get("error"):
-                log_event("INFO", "Nao foi possivel verificar atualizacoes.")
-        except Exception as e:
-            log_event("INFO", f"Auto-update check: {e}")
-
-    def _setup_autostart(self, enable=True):
-        import winreg
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
-        if enable:
-            script = f'"{sys.executable}" "{os.path.abspath(sys.argv[0])}"'
-            winreg.SetValueEx(key, "AquilaIA", 0, winreg.REG_SZ, script)
-            log_event("SUCCESS", "Áquila configurada para iniciar com o Windows.")
-        else:
-            try:
-                winreg.DeleteValue(key, "AquilaIA")
-                log_event("INFO", "Auto-início removido.")
-            except:
-                pass
-        winreg.CloseKey(key)
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
@@ -682,23 +729,27 @@ Vamos comecar! Pergunte o que precisar.
         self._resizing_edge = None
 
     def update_position(self):
-        screen = QApplication.primaryScreen().availableGeometry()
-        x = screen.width() - self.width() - 30
-        y = screen.height() - self.height() - 30
-        self.setGeometry(x, y, self.width(), self.height())
+        screen = QApplication.primaryScreen().geometry()
+        x = screen.width() - self.width() - 20
+        y = screen.height() - self.height() - 60
+        self.move(x, y)
 
     def stop_process(self):
         if hasattr(self, 'worker') and self.worker.isRunning():
             log_event("WARNING", "Solicitando interrupção do processo...")
             self.worker.stop()
-            # Força a limpeza da UI que normalmente aconteceria no finished_signal
-            self.on_response_finished("Processo interrompido pelo usuário.")
-            self.on_text_received("Processo interrompido.")
+            # Chama on_response_finished para limpar UI e reativar input
+            self.on_response_finished("Processo interrompido.")
 
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
-            user_msg = f'<div style="color: #00d4ff; margin-bottom: 5px;"><b>👤 Você:</b> {text}</div>'
+            user_msg = f"""
+            <div style="margin-bottom: 10px;">
+                <b style="color: #00d4ff;">👤 Você:</b>
+                <div style="margin-top: 4px;">{text}</div>
+            </div>
+            """
             self.chat_display.append(user_msg)
 
             self.input_field.clear()
@@ -710,24 +761,28 @@ Vamos comecar! Pergunte o que precisar.
 
             self.stop_btn.show()
 
-            # Callback customizado para incluir o efeito de Flash e esconder a janela
-            def capture_with_flash():
-                # 1. Esconde a janela para não aparecer no print
-                self.hide()
-                # Pequena pausa para garantir que o Windows processe o 'hide'
-                QApplication.processEvents()
+            # Callback customizado para incluir o popup de prévia
+            def capture_with_preview():
+                img = self.vision.capture_screen()
                 
-                # 2. Tira o print e executa o flash
-                self.flash = VisualFlash()
-                img_base64 = self.vision.get_image_base64()
+                # Usar invokeMethod para criar a notificação na thread principal da UI
+                QMetaObject.invokeMethod(self, "_show_notification", 
+                                        Qt.ConnectionType.QueuedConnection,
+                                        # Passamos a imagem como argumento através de uma lambda ou método auxiliar
+                                        # Mas como QMetaObject.invokeMethod com argumentos é complexo em Python,
+                                        # vamos apenas salvar a imagem e chamar o método
+                                        )
+                self._last_img = img # Salva para o método acessar
                 
-                # 3. Mostra a janela novamente
-                self.show()
-                return img_base64
+                # Prepara o base64 para o cérebro
+                img.thumbnail((1024, 1024))
+                buffered = io.BytesIO()
+                img.save(buffered, format="JPEG", quality=85)
+                return base64.b64encode(buffered.getvalue()).decode('utf-8')
 
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             # Atualizar a chamada no worker para suportar o flash
-            self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_flash)
+            self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_preview)
 
             self.worker.text_received_signal.connect(self.on_text_received)
             self.worker.speech_started_signal.connect(self.on_speech_started)
@@ -735,6 +790,11 @@ Vamos comecar! Pergunte o que precisar.
             self.worker.finished_signal.connect(self.on_response_finished)
             self.worker.start()
             self._action_log.add("pergunta", text)
+
+    @pyqtSlot()
+    def _show_notification(self):
+        if hasattr(self, '_last_img'):
+            self.notification = CaptureNotification(self._last_img)
 
     def _needs_vision(self, question):
         q = question.lower()
@@ -769,14 +829,16 @@ Vamos comecar! Pergunte o que precisar.
 
         if not worker._is_running: return
         
+        # Primeiro emite o texto para a interface
         worker.text_received_signal.emit(response)
         
         if not self._text_only_mode:
+            subtitle_text = AquilaVoice.clean_text(response)
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             def on_play(word_timings):
                 worker.speech_started_signal.emit()
-                worker.subtitle_signal.emit(word_timings, response)
+                worker.subtitle_signal.emit(word_timings, subtitle_text)
             try:
                 loop.run_until_complete(worker.voice.speak(response, on_start=on_play))
             except Exception as e:
@@ -787,29 +849,23 @@ Vamos comecar! Pergunte o que precisar.
             worker.finished_signal.emit(response)
 
     def on_text_received(self, response):
+        # Limpa espaços em branco extras
+        response = response.strip()
+        
         # Converte Markdown para HTML
         html_response = markdown.markdown(response, extensions=['extra', 'codehilite'])
 
-        # CSS para formatar os blocos de código e listas dentro do chat
+        # HTML estruturado de forma mais limpa
         styled_html = f"""
-        <div style="color: #eee; margin-bottom: 15px;">
-            <b style="color: #0078d4;">🦅 Áquila:</b><br>
-            <div style="margin-top: 5px; line-height: 1.4;">
+        <div style="margin-bottom: 15px;">
+            <b style="color: #0078d4;">🦅 Áquila:</b>
+            <div style="margin-top: 4px;">
                 {html_response}
             </div>
         </div>
         """
 
         self.chat_display.append(styled_html)
-
-        # Estilização adicional via CSS do widget para elementos internos do HTML
-        self.chat_display.document().setDefaultStyleSheet("""
-            code { background-color: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: 4px; font-family: monospace; }
-            pre { background-color: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); }
-            ul, ol { margin-left: 15px; }
-            li { margin-bottom: 5px; }
-            strong { color: #0078d4; }
-        """)
 
     def on_speech_started(self):
         if hasattr(self, 'status_widget'):

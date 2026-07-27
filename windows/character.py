@@ -8,6 +8,10 @@ from PyQt6.QtGui import QPainter, QPixmap, QFont
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 
 SUB_WIDTH = 380
+HOLD_BETWEEN_MS = 400
+
+class Segment:
+    __slots__ = ("text", "timings", "ranges", "start_ms", "end_ms", "offset")
 
 class CharacterWidget(QWidget):
     def __init__(self, size=180):
@@ -55,9 +59,10 @@ class CharacterWidget(QWidget):
         self._subtitle_timer = QTimer(self)
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
-        self._word_timings = []
-        self._original_text = ""
+        self._segments = []
+        self._current_seg = 0
         self._word_ranges = []
+        self._word_timings = []
         self._subtitle_elapsed = QElapsedTimer()
         self._last_word_idx = -1
 
@@ -95,14 +100,19 @@ class CharacterWidget(QWidget):
         text_words = re.findall(r'\S+', text)
         ranges = []
         ti = 0
+        search_start = 0
         for tw, _, _ in timings:
             clean_tw = re.sub(r'\W', '', tw).lower()
             while ti < len(text_words):
                 clean_tw2 = re.sub(r'\W', '', text_words[ti]).lower()
                 if clean_tw == clean_tw2:
-                    start = text.index(text_words[ti], ranges[-1][1] if ranges else 0)
-                    end = start + len(text_words[ti])
+                    idx = text.find(text_words[ti], search_start)
+                    if idx == -1:
+                        idx = 0
+                    start = idx
+                    end = idx + len(text_words[ti])
                     ranges.append((start, end))
+                    search_start = end
                     ti += 1
                     break
                 ti += 1
@@ -110,16 +120,54 @@ class CharacterWidget(QWidget):
                 ranges.append((0, 0))
         return ranges
 
+    def _build_segments(self, text, timings, ranges):
+        breaks = [0]
+        for m in re.finditer(r'[.!?;:]+[\s]*', text):
+            breaks.append(m.end())
+        if breaks[-1] < len(text):
+            breaks.append(len(text))
+
+        segs = []
+        seg_idx = 0
+        for bi in range(len(breaks) - 1):
+            s = Segment()
+            s.start_ms = None
+            s.end_ms = None
+            seg_words = []
+            seg_ranges = []
+            while seg_idx < len(timings):
+                r = ranges[seg_idx]
+                if r == (0, 0) or r[0] >= breaks[bi + 1]:
+                    break
+                word_start = timings[seg_idx][1]
+                word_end = timings[seg_idx][2]
+                if s.start_ms is None or word_start < s.start_ms:
+                    s.start_ms = word_start
+                if s.end_ms is None or word_end > s.end_ms:
+                    s.end_ms = word_end
+                seg_words.append(timings[seg_idx])
+                seg_ranges.append(r)
+                seg_idx += 1
+
+            if seg_words:
+                s.timings = seg_words
+                s.ranges = seg_ranges
+                s.offset = breaks[bi]
+                s.text = text[breaks[bi]:breaks[bi + 1]]
+                segs.append(s)
+
+        return segs
+
     def show_subtitles(self, word_timings, original_text=""):
         self._word_timings = word_timings
-        self._original_text = original_text
-        self._last_word_idx = -1
-        if not word_timings:
+        if not word_timings or not original_text:
             return
         self._word_ranges = self._compute_word_ranges(original_text, word_timings)
-        self._subtitle_active = True
+        self._segments = self._build_segments(original_text, word_timings, self._word_ranges)
+        self._current_seg = 0
+        self._last_word_idx = -1
         self._subtitle_elapsed.start()
-        self.resize(self._size, self._full_height)
+        self.resize(SUB_WIDTH, self._full_height)
         self._position_bottom_left()
         self.subtitle_label.show()
         self._subtitle_timer.start()
@@ -127,10 +175,9 @@ class CharacterWidget(QWidget):
     def hide_subtitle(self):
         self._subtitle_timer.stop()
         self.subtitle_label.hide()
+        self._segments = []
         self._word_timings = []
-        self._original_text = ""
         self._word_ranges = []
-        self._subtitle_active = False
         self.resize(self._size, self._base_height)
         self._position_bottom_left()
 
@@ -140,41 +187,63 @@ class CharacterWidget(QWidget):
         self.hide_subtitle()
 
     def _update_subtitle(self):
-        if not self._word_timings:
+        if not self._segments:
             return
         elapsed = self._subtitle_elapsed.elapsed()
 
-        idx = 0
-        for i, (_, start_ms, end_ms) in enumerate(self._word_timings):
-            if start_ms <= elapsed < end_ms:
-                idx = i
+        seg = self._segments[self._current_seg]
+        total_seg_time = seg.end_ms - seg.start_ms + HOLD_BETWEEN_MS
+        seg_elapsed = elapsed - seg.start_ms
+
+        if seg_elapsed > total_seg_time:
+            if self._current_seg + 1 < len(self._segments):
+                self._current_seg += 1
+                self._last_word_idx = -1
+                self.subtitle_label.clear()
+                return
+            else:
+                if elapsed >= self._segments[-1].end_ms + 2000:
+                    self.hide_subtitle()
+                return
+
+        if seg_elapsed < 0:
+            if self._last_word_idx == -2:
+                return
+            self._last_word_idx = -2
+            html = f'<span style="color: rgba(255,255,255,0.45);">{htmlmod.escape(seg.text)}</span>'
+            self.subtitle_label.setText(html)
+            self._reposition_label()
+            return
+
+        idx = len(seg.timings) - 1
+        for i, (_, ws, _) in enumerate(seg.timings):
+            if elapsed < ws:
+                idx = max(0, i - 1) if i > 0 else 0
                 break
-            if elapsed >= end_ms:
-                idx = i + 1
 
-        if idx != self._last_word_idx:
+        if idx != self._last_word_idx and idx < len(seg.timings):
             self._last_word_idx = idx
-            if idx < len(self._word_ranges) and self._word_ranges[idx] != (0, 0):
-                r = self._word_ranges[idx]
-                text = self._original_text
-                before = htmlmod.escape(text[:r[0]])
-                current = htmlmod.escape(text[r[0]:r[1]])
-                after = htmlmod.escape(text[r[1]:])
-                html = (
-                    f'<span style="color: rgba(255,255,255,0.45);">{before}</span>'
-                    f'<span style="color: #00d4ff; font-weight: bold;">{current}</span>'
-                    f'<span style="color: rgba(255,255,255,0.8);">{after}</span>'
-                )
-                self.subtitle_label.setText(html)
+            r = seg.ranges[idx]
+            rel_start = r[0] - seg.offset
+            rel_end = r[1] - seg.offset
+            before = htmlmod.escape(seg.text[:rel_start])
+            current = htmlmod.escape(seg.text[rel_start:rel_end])
+            after = htmlmod.escape(seg.text[rel_end:])
+            html = (
+                f'<span style="color: rgba(255,255,255,0.45);">{before}</span>'
+                f'<span style="color: #00d4ff; font-weight: bold;">{current}</span>'
+                f'<span style="color: rgba(255,255,255,0.8);">{after}</span>'
+            )
+            self.subtitle_label.setText(html)
+            self._reposition_label()
 
-                lh = self.subtitle_label.height()
-                lw = self.subtitle_label.width()
-                cx = (SUB_WIDTH - lw) // 2
-                cy = self._size + (self._full_height - self._size - lh) // 2
-                self.subtitle_label.move(max(0, cx), max(0, cy))
-
-        if elapsed >= self._word_timings[-1][2] + 1500:
-            self.hide_subtitle()
+    def _reposition_label(self):
+        self.subtitle_label.adjustSize()
+        lw = self.subtitle_label.width()
+        cx = (SUB_WIDTH - lw) // 2
+        lh = self.subtitle_label.height()
+        cy = self._size + (self._full_height - self._size - lh) // 2
+        self.subtitle_label.move(max(0, cx), max(0, cy))
 
     def _next_frame(self):
         if not self.current_frames:

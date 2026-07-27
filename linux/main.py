@@ -833,11 +833,12 @@ Vamos comecar! Pergunte o que precisar.
         worker.text_received_signal.emit(response)
         
         if not self._text_only_mode:
+            subtitle_text = AquilaVoice.clean_text(response)
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             def on_play(word_timings):
                 worker.speech_started_signal.emit()
-                worker.subtitle_signal.emit(word_timings, response)
+                worker.subtitle_signal.emit(word_timings, subtitle_text)
             try:
                 loop.run_until_complete(worker.voice.speak(response, on_start=on_play))
             except Exception as e:
