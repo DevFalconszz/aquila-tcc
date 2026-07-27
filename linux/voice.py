@@ -31,7 +31,7 @@ class AquilaVoice:
             except:
                 pass
 
-    async def speak(self, text):
+    async def speak(self, text, on_start=None):
         cleaned = self.clean_text(text)
         if not cleaned:
             return []
@@ -89,6 +89,9 @@ class AquilaVoice:
             next(gen)
             self._device = miniaudio.PlaybackDevice()
             self._device.start(gen)
+
+            if on_start:
+                on_start(word_timings)
 
             while self.is_speaking and not done.is_set():
                 await asyncio.sleep(0.1)

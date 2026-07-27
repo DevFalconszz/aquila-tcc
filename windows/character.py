@@ -1,7 +1,7 @@
 import os
 import sys
 from PyQt6.QtWidgets import QWidget, QApplication, QLabel
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QElapsedTimer
 from PyQt6.QtGui import QPainter, QPixmap, QFont
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
@@ -53,7 +53,7 @@ class CharacterWidget(QWidget):
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
         self._word_timings = []
-        self._subtitle_elapsed = 0
+        self._subtitle_elapsed = QElapsedTimer()
         self._last_word_idx = -1
 
     def _asset_path(self, *parts):
@@ -92,7 +92,7 @@ class CharacterWidget(QWidget):
         if not word_timings:
             return
         self._subtitle_active = True
-        self._subtitle_elapsed = 0
+        self._subtitle_elapsed.start()
         self.resize(self._size, self._full_height)
         self._position_bottom_left()
         self.subtitle_label.show()
@@ -114,8 +114,7 @@ class CharacterWidget(QWidget):
     def _update_subtitle(self):
         if not self._word_timings:
             return
-        self._subtitle_elapsed += 50
-        elapsed = self._subtitle_elapsed
+        elapsed = self._subtitle_elapsed.elapsed()
 
         idx = 0
         for i, (_, start_ms, end_ms) in enumerate(self._word_timings):
