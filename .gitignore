@@ -19,6 +19,9 @@ __pycache__/
 
 # Project Specific
 chroma_db/
+windows_docs_cleaned/
+.doc_cache.json
+.windows-itpro-docs/
 response.mp3
 .env
 

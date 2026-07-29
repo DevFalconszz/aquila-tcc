@@ -65,7 +65,7 @@ def print_banner():
     info_table.add_row("Voz", "Edge TTS (Thalita)")
     info_table.add_row("Visão", "EasyOCR + BLIP")
     info_table.add_row("Desenvolvedor", "Patrick Vagetti")
-    info_table.add_row("Ambiente", "Linux (Ubuntu 26.04)")
+    info_table.add_row("Ambiente", "Windows 11 (detectado automaticamente)")
 
     console.print(Align.center(banner))
     console.print(Align.center(Panel(info_table, title="[bold white]SISTEMA INICIALIZADO[/]", border_style="blue", expand=False)))

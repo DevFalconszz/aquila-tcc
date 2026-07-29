@@ -18,32 +18,45 @@ try:
 except ImportError:
     _HAS_RAG = False
 
+DOCS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "windows_docs_cleaned")
+CHROMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "chroma_db")
+
+def _detect_windows_version():
+    return ""
+
 class AquilaBrain:
     def __init__(self, model="llama3"):
         self.model = model
-        self.db_path = "./chroma_db"
+        self.db_path = CHROMA_DIR
         self.vector_db = None
         self._blip_processor = None
         self._blip_model = None
         if _HAS_RAG:
             try:
                 self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
-                self.init_db()
+                self._try_load_existing_db()
+                if self.vector_db is None:
+                    self.init_db()
             except Exception:
                 pass
 
-    def init_db(self):
+    def _try_load_existing_db(self):
         if os.path.exists(self.db_path):
             try:
                 self.vector_db = Chroma(persist_directory=self.db_path, embedding_function=self.embeddings)
             except Exception:
                 pass
 
+    def init_db(self):
+        """Fallback: lê docs/ local e indexa."""
+        legacy_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs")
+        self.index_documents(legacy_path)
+
     def index_documents(self, docs_path):
         if not _HAS_RAG or not hasattr(self, 'embeddings'):
             return
         if not os.path.exists(docs_path):
-            os.makedirs(docs_path)
+            os.makedirs(docs_path, exist_ok=True)
 
         if not os.listdir(docs_path):
             with open(os.path.join(docs_path, "linux_tips.txt"), "w") as f:
@@ -68,7 +81,7 @@ class AquilaBrain:
         self.vector_db = Chroma.from_texts(
             texts=chunks,
             embedding=self.embeddings,
-            persist_directory=self.db_path
+            persist_directory=CHROMA_DIR
         )
 
     def _save_base64_to_tempfile(self, base64_str):
@@ -105,11 +118,12 @@ class AquilaBrain:
         return result.stdout.strip() or "A Aquila nao conseguiu processar sua pergunta."
 
     def ask(self, question, screen_context="", vision_callback=None):
+        version = _detect_windows_version()
         context = ""
 
         if self.vector_db:
             try:
-                docs = self.vector_db.similarity_search(question, k=2)
+                docs = self.vector_db.similarity_search(question, k=3)
                 context = "\n".join([d.page_content for d in docs])
             except Exception:
                 pass
@@ -136,8 +150,11 @@ class AquilaBrain:
             except Exception as e:
                 print(f"Erro ao capturar tela: {e}")
 
-        full_prompt = f"""[Contexto da Documentacao]
+        full_prompt = f"""[Contexto da Documentacao do Windows]
 {context}
+
+[Versao do Sistema]
+{version or "Nao detectada (considere Windows 11 mais recente)"}
 
 [Texto OCR da Tela]
 {screen_context}

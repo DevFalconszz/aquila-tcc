@@ -1,2 +1,0 @@
-Para atualizar o Ubuntu, use o comando: sudo apt update && sudo apt upgrade.
-A Áquila é uma assistente desenvolvida para o TCC do Patrick.

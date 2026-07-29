@@ -1,0 +1,20 @@
+Para abrir o Gerenciador de Tarefas no Windows 11, pressione Ctrl+Shift+Esc.
+Para verificar a versao do Windows, pressione Win+R e digite 'winver'.
+Para abrir as Configuracoes do Windows 11, pressione Win+I.
+Para bloquear o computador, pressione Win+L.
+Para capturar uma parte da tela, pressione Win+Shift+S.
+Para alternar entre janelas abertas, pressione Alt+Tab.
+Para fechar a janela ativa, pressione Alt+F4.
+Para abrir o Explorador de Arquivos, pressione Win+E.
+Para abrir a Pesquisa do Windows, pressione Win+S.
+Para abrir o menu de atalhos (Win+X), pressione Win+X.
+Para abrir o Gerenciador de Dispositivos, pressione Win+X e selecione Gerenciador de Dispositivos.
+Para abrir o Visualizador de Eventos, pressione Win+R, digite 'eventvwr' e pressione Enter.
+Para abrir o Monitor de Recursos, pressione Win+R, digite 'resmon' e pressione Enter.
+Para abrir o Prompt de Comando como administrador, pressione Win+X e selecione Terminal (Admin).
+Para criar um ponto de restauracao, pesquise por 'Restauracao do Sistema' nas Configuracoes.
+Para desfragmentar o disco, pesquise por 'Desfragmentar' no Iniciar.
+Para limpar arquivos temporarios, pesquise por 'Limpeza de Disco' no Iniciar.
+Para verificar erros no disco, abra o Terminal e digite: chkdsk C: /f
+Para verificar a integridade dos arquivos do sistema, abra o Terminal como admin e digite: sfc /scannow
+A Aquila e uma assistente desenvolvida para o TCC do Patrick.
