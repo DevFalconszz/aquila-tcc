@@ -53,48 +53,66 @@ _pip_installed() {
     $PYTHON -c "import $1" 2>/dev/null
 }
 
-# ── Funcao: instala pacotes apenas se faltarem ──
+# ── Funcao: instala pacotes apenas se faltarem (um a um) ──
+# Sempre passa --break-system-packages para nao esbarrar no PEP 668.
 _pip_ensure() {
-    local missing=""
+    local failed=""
     for pkg in "$@"; do
         # extrai o nome base (ex: "PyQt6" de "PyQt6", "langchain-community" vira "langchain_community")
         mod=$(echo "$pkg" | tr '-' '_')
-        if ! _pip_installed "$mod" 2>/dev/null; then
-            missing="$missing $pkg"
+        if _pip_installed "$mod" 2>/dev/null; then
+            continue
         fi
+        echo "${BLUE}[...]${RESET} Instalando: $pkg"
+        if $PYTHON -m pip install $PIP_ARGS "$pkg" >/dev/null 2>&1; then
+            continue
+        fi
+        # Tentativa sem o mirror (mostra o erro real se falhar)
+        if $PYTHON -m pip install $PIP_ARGS_FALLBACK "$pkg"; then
+            continue
+        fi
+        # pynput depende do evdev, que as vezes falha ao compilar do fonte.
+        # Se o pip nao conseguir, usa o python3-evdev empacotado pelo apt e tenta de novo.
+        if [ "$pkg" = "pynput" ]; then
+            echo "${YELLOW}[AVISO]${RESET} pynput falhou no pip; instalando python3-evdev via apt e tentando de novo..."
+            if sudo apt install -y python3-evdev >/dev/null 2>&1 \
+               && $PYTHON -m pip install $PIP_ARGS "$pkg" >/dev/null 2>&1; then
+                continue
+            fi
+            echo "${YELLOW}[AVISO]${RESET} Nova tentativa do pynput (sem mirror, mostrando o erro):"
+            if $PYTHON -m pip install $PIP_ARGS_FALLBACK "$pkg"; then
+                continue
+            fi
+        fi
+        echo "${RED}[ERRO]${RESET} Falha ao instalar: $pkg"
+        failed="$failed $pkg"
     done
-    if [ -n "$missing" ]; then
-        echo "${BLUE}[...]${RESET} Instalando:$missing"
-        $PYTHON -m pip install $PIP_ARGS $missing 2>/dev/null \
-            || $PYTHON -m pip install $PIP_ARGS_FALLBACK $missing 2>/dev/null \
-            || $PYTHON -m pip install $missing || {
-            echo "${RED}[ERRO]${RESET} Falha ao instalar:$missing"
-            return 1
-        }
+    if [ -n "$failed" ]; then
+        echo "${RED}[ERRO]${RESET} Pacotes nao instalados:$failed"
+        return 1
     fi
 }
 
-# ── Dependencias do sistema (verifica so uma vez) ──
-if [ ! -f ~/.aquila_sysdeps_ok ]; then
-    echo "${BLUE}[...]${RESET} Verificando dependencias do sistema..."
-    MISSING=""
-    for pkg in libegl1 libgl1 libxkbcommon0 libfontconfig1; do
-        if ! dpkg -s "$pkg" &>/dev/null 2>&1; then
-            MISSING="$MISSING $pkg"
-        fi
-    done
-    if [ -n "$MISSING" ]; then
-        echo "${YELLOW}[AVISO]${RESET} Instalando:$MISSING"
-        sudo apt install -y $MISSING
+# ── Dependencias do sistema (verificadas a cada execucao; apt roda so se faltar) ──
+# Sempre roda para nao ficar preso a um marcador antigo quando a lista muda.
+# python3-dev e essencial para compilar o evdev (dependencia do pynput).
+echo "${BLUE}[...]${RESET} Verificando dependencias do sistema..."
+MISSING=""
+for pkg in libegl1 libgl1 libxkbcommon0 libfontconfig1 python3-evdev build-essential python3-dev linux-libc-dev; do
+    if ! dpkg -s "$pkg" &>/dev/null 2>&1; then
+        MISSING="$MISSING $pkg"
     fi
-    touch ~/.aquila_sysdeps_ok
+done
+if [ -n "$MISSING" ]; then
+    echo "${YELLOW}[AVISO]${RESET} Instalando:$MISSING"
+    sudo apt install -y $MISSING
 fi
 
 # ── Dependencias Python ──
 echo "${BLUE}[...]${RESET} Verificando dependencias Python..."
 $PYTHON -m pip install --upgrade pip --quiet $PIP_ARGS 2>/dev/null || true
 
-BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain_community langchain_chroma chromadb ollama requests keyboard sentencepiece"
+BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain_community langchain_chroma chromadb ollama requests keyboard sentencepiece faster-whisper pynput sounddevice"
 _pip_ensure $BASE_PKGS || exit 1
 
 # ── Visao (torch + transformers, opcional) ──

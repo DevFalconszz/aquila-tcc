@@ -21,6 +21,11 @@ torch
 edge-tts
 miniaudio
 
+# --- Speech-to-Text (Push-to-Talk) ---
+faster-whisper
+pynput
+sounddevice
+
 # --- Web Search & Scraping ---
 duckduckgo-search
 trafilatura

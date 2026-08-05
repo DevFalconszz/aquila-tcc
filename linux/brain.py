@@ -117,7 +117,7 @@ class AquilaBrain:
             return f"Erro: {result.stderr.strip()}"
         return result.stdout.strip() or "A Aquila nao conseguiu processar sua pergunta."
 
-    def ask(self, question, screen_context="", vision_callback=None):
+    def ask(self, question, screen_context="", vision_callback=None, spoken=False):
         version = _detect_windows_version()
         context = ""
 
@@ -127,6 +127,13 @@ class AquilaBrain:
                 context = "\n".join([d.page_content for d in docs])
             except Exception:
                 pass
+
+        if spoken:
+            question_label = f"""[Texto FALADO pelo usuario]
+O usuario falou a seguinte mensagem em voz alta (em vez de digitar). Pode haver erros de transcricao, gírias, sotaque ou palavras nem captadas corretamente. Interprete a intencao real da pessoa e responda de forma didatica e paciente.
+Fala do usuario: {question}"""
+        else:
+            question_label = f"Pergunta do Usuario:\n{question}"
 
         image_path = None
         visual_description = ""
@@ -163,7 +170,7 @@ class AquilaBrain:
 {visual_description}
 
 Pergunta do Usuario:
-{question}"""
+{question_label}"""
 
         cmd = [
             "opencode", "run", full_prompt,

@@ -2,6 +2,9 @@ import os
 import sys
 import contextlib
 
+# Permite importar auto_update.py (fica na raiz do projeto, acima de linux/)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 # --- SILENCE ALL STARTUP NOISE (Process Level) ---
 with contextlib.redirect_stderr(open(os.devnull, 'w')):
     import warnings
@@ -109,6 +112,250 @@ from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
 from character import CharacterWidget
+from stt import AquilaSTT, AudioRecorder
+
+PTT_HOTKEY = "r"
+# Tecla que move a personagem entre os 4 quadrantes da tela.
+MOVE_HOTKEY = "f9"
+
+WELCOME_TEXT = (
+    "Olá! Eu sou a Áquila, sua assistente virtual para o computador. "
+    "Estou aqui para ajudar você a resolver problemas e aprender a usar o sistema. "
+    "É muito fácil conversar comigo! Para falar, segure a tecla R do teclado e "
+    "fale o que você precisar. Enquanto você fala, eu escrevo aqui na tela o que "
+    "você está dizendo. Quando terminar, solte a tecla R, e eu vou responder. "
+    "Se preferir escrever, é só digitar aqui embaixo e apertar Enter. "
+    "E para me mover pela tela, é só apertar a tecla F9. "
+    "Vamos começar! O que você gostaria de saber?"
+)
+
+class HotkeyListener(QThread):
+    """Thread que escuta a tecla global de push-to-talk.
+
+    Em X11, usa python-xlib para fazer grab passivo APENAS da tecla PTT:
+    com owner_events=False o evento nao chega a janela focada, eliminando
+    os caracteres estranhos no terminal. Se o grab nao estiver disponivel
+    (ex.: Wayland sem XWayland), cai para o pynput.
+    """
+    pressed = pyqtSignal()
+    released = pyqtSignal()
+    move_pressed = pyqtSignal()
+
+    # Tempo minimo entre um KeyRelease e o proximo KeyPress para ser
+    # considerado release REAL. O auto-repeat do X11 gera pares
+    # KeyRelease/KeyPress intercalados (~10-30ms) enquanto a tecla e mantida;
+    # sem esse debounce, segurar o R disparava press/release/press/release em
+    # loop, fazendo a personagem piscar e mudar de forma.
+    #
+    # Trade-off conhecido: um novo press <60ms apos o release anterior e
+    # engolido (vira uma unica gravacao contínua). E um toque fisicamente
+    # raro, e nao ha correcao limpa sem o XKB detectable auto-repeat
+    # (indisponivel no python-xlib desta maquina).
+    _RELEASE_DEBOUNCE = 0.06
+
+    def __init__(self, key=PTT_HOTKEY, move_key=MOVE_HOTKEY):
+        super().__init__()
+        self.key = key
+        self.move_key = move_key
+        self._stop = False
+        self._key_down = False
+        self._keycode = 0
+        self._move_down = False
+        self._move_keycode = 0
+
+    # Combinacoes de modificadores para o grab da tecla PTT (0, Shift, Lock,
+    # Control, Mod1..Mod5). Sem AnyModifier, que conflita com facilidade
+    # quando outro cliente ja reservou a tecla.
+    _GRAB_MODS = (0, 1, 2, 4, 8, 16, 32, 64, 128)
+
+    def _ungrab_x11(self, d):
+        if d is None:
+            return
+        try:
+            from Xlib.protocol import request
+            root = d.screen().root
+            for kc in ({self._keycode, self._move_keycode} - {0}):
+                for m in self._GRAB_MODS:
+                    request.UngrabKey(
+                        display=d.display, grab_window=root.id,
+                        key=kc, modifiers=m,
+                    )
+            d.sync()
+        except Exception:
+            pass
+        try:
+            d.close()
+        except Exception:
+            pass
+
+    def _run_x11(self):
+        try:
+            from Xlib import display as xdisplay, X, XK
+            from Xlib.protocol import request
+            import time
+        except Exception:
+            return False
+        d = None
+        try:
+            d = xdisplay.Display()
+            # Engole erros de protocolo (ex.: BadAccess se outro cliente ja
+            # reservou a tecla) sem poluir o terminal.
+            d.set_error_handler(lambda err, req: 0)
+            root = d.screen().root
+            keysym = XK.string_to_keysym(self.key.upper())
+            keycode = d.keysym_to_keycode(keysym)
+            if not keycode:
+                return False
+            move_keycode = 0
+            if self.move_key:
+                move_keycode = d.keysym_to_keycode(
+                    XK.string_to_keysym(self.move_key.upper())
+                )
+            # Grab passivo: os eventos das teclas nao chegam ao app/terminal
+            # focado, eliminando os caracteres estranhos. Se um grab falhar,
+            # a deteccao continua funcionando via event mask da root.
+            for m in self._GRAB_MODS:
+                request.GrabKey(
+                    display=d.display, grab_window=root.id, owner_events=0,
+                    modifiers=m, key=keycode,
+                    pointer_mode=X.GrabModeAsync, keyboard_mode=X.GrabModeAsync,
+                )
+                if move_keycode:
+                    request.GrabKey(
+                        display=d.display, grab_window=root.id, owner_events=0,
+                        modifiers=m, key=move_keycode,
+                        pointer_mode=X.GrabModeAsync,
+                        keyboard_mode=X.GrabModeAsync,
+                    )
+            root.change_attributes(
+                event_mask=X.KeyPressMask | X.KeyReleaseMask
+            )
+            d.sync()
+            self._keycode = keycode
+            self._move_keycode = move_keycode
+            log_event("INFO",
+                      f"Tecla {self.key.upper()} reservada para push-to-talk "
+                      "(listener X11 ativo).")
+            if move_keycode:
+                log_event("INFO",
+                          f"Tecla {self.move_key.upper()} move a personagem "
+                          "entre os 4 quadrantes da tela.")
+            pending_release = 0.0
+            pending_move = 0.0
+            while not self._stop:
+                while d.pending_events():
+                    event = d.next_event()
+                    now = time.time()
+                    if event.type == X.KeyPress and event.detail == keycode:
+                        # Um KeyPress logo apos um KeyRelease e o auto-repeat
+                        # do X11 segurando a tecla: cancela o release pendente.
+                        pending_release = 0.0
+                        if not self._key_down:
+                            self._key_down = True
+                            self.pressed.emit()
+                    elif event.type == X.KeyRelease and event.detail == keycode:
+                        if self._key_down and not pending_release:
+                            pending_release = now
+                    elif (move_keycode and event.type == X.KeyPress
+                          and event.detail == move_keycode):
+                        pending_move = 0.0
+                        if not self._move_down:
+                            self._move_down = True
+                            self.move_pressed.emit()
+                    elif (move_keycode and event.type == X.KeyRelease
+                          and event.detail == move_keycode):
+                        if self._move_down and not pending_move:
+                            pending_move = now
+                # So emite o release depois de garantir que nao ha outro
+                # KeyPress em seguida (fim do auto-repeat / soltura real).
+                if (pending_release
+                        and (time.time() - pending_release) > self._RELEASE_DEBOUNCE):
+                    pending_release = 0.0
+                    self._key_down = False
+                    self.released.emit()
+                if (pending_move
+                        and (time.time() - pending_move) > self._RELEASE_DEBOUNCE):
+                    pending_move = 0.0
+                    self._move_down = False
+                time.sleep(0.02)
+            return True
+        except Exception as e:
+            print(f"[PTT] Listener X11 indisponivel, usando pynput: {e}")
+            return False
+        finally:
+            self._ungrab_x11(d)
+
+    def _run_pynput(self):
+        try:
+            from pynput import keyboard
+        except Exception as e:
+            print(f"[PTT] pynput indisponivel: {e}")
+            return False
+        try:
+            import time
+
+            def target_key(k, target):
+                if isinstance(k, keyboard.Key):
+                    return k.name == target
+                if isinstance(k, keyboard.KeyCode):
+                    return k.char == target
+                return False
+
+            def on_press(k):
+                if target_key(k, self.key):
+                    self._pending_release = 0.0  # auto-repeat cancela release
+                    if not self._key_down:
+                        self._key_down = True
+                        self.pressed.emit()
+                elif self.move_key and target_key(k, self.move_key):
+                    self._pending_move = 0.0
+                    if not self._move_down:
+                        self._move_down = True
+                        self.move_pressed.emit()
+
+            def on_release(k):
+                if target_key(k, self.key):
+                    if self._key_down and not self._pending_release:
+                        self._pending_release = time.time()
+                elif self.move_key and target_key(k, self.move_key):
+                    if self._move_down and not self._pending_move:
+                        self._pending_move = time.time()
+
+            self._pending_release = 0.0
+            self._pending_move = 0.0
+            with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
+                while not self._stop:
+                    if (self._pending_release
+                            and (time.time() - self._pending_release) > self._RELEASE_DEBOUNCE):
+                        self._pending_release = 0.0
+                        self._key_down = False
+                        self.released.emit()
+                    if (self._pending_move
+                            and (time.time() - self._pending_move) > self._RELEASE_DEBOUNCE):
+                        self._pending_move = 0.0
+                        self._move_down = False
+                    listener.join(0.05)
+            return True
+        except Exception as e:
+            print(f"[PTT] Erro ao iniciar listener de tecla: {e}")
+            return False
+
+    def run(self):
+        if self._run_x11():
+            return
+        if not self._run_pynput():
+            log_event("WARNING",
+                      "Push-to-talk desativado: nenhum listener de tecla "
+                      "disponivel (X11/pynput).")
+
+    def shutdown(self):
+        self._stop = True
+        self.wait(3000)
+
+
+# A transcricao (parcial e final) e o preload do modelo de voz rodam em
+# threads daemon (threading.Thread) com sinais da janela, para nunca travar
+# a UI nem causar 'QThread: Destroyed while thread is still running'.
 
 class CaptureNotification(QWidget):
     """Um popup moderno que aparece no canto superior esquerdo e desliza para baixo ao sumir."""
@@ -306,13 +553,21 @@ class ActionLog:
         return None
 
 class AquilaChat(QMainWindow):
+    # Sinais emitidos por threads de fundo (STT, push-to-talk e apresentacao)
+    stt_loaded = pyqtSignal(object)
+    ptt_partial = pyqtSignal(str, int)  # (texto, geracao) para ignorar transcricoes antigas
+    ptt_final_done = pyqtSignal(str, int)
+    welcome_speech_started = pyqtSignal(list, str)
+    welcome_finished = pyqtSignal()
+
     def __init__(self):
         super().__init__()
         print_banner()
         log_event("INFO", "Inicializando módulos de hardware e software...")
         self.init_modules()
         self.initUI()
-        self._show_onboarding()
+        self._show_welcome()
+        QTimer.singleShot(1500, self._start_welcome)
         QTimer.singleShot(2000, self._check_updates)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
 
@@ -375,38 +630,47 @@ X-GNOME-Autostart-enabled=true
             except:
                 pass
 
-    def _show_onboarding(self):
-        flag = os.path.expanduser("~/.aquila_onboarding_done")
-        if os.path.exists(flag):
-            return
-        welcome = """**Bem-vindo(a) a Aquila!**
-
-Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computador.
-
-**O que eu posso fazer por voce:**
-
-- **Abrir programas** — "abra o Firefox", "abra o explorador de arquivos"
-- **Diagnosticar o sistema** — "meu pc esta lento", "verifique a saude do sistema"
-- **Explicar conceitos** — "o que e DNS?", "o que e RAM?"
-- **Ler a tela** — "o que aparece nessa janela?", "tem algum erro aqui?"
-- **Pesquisar na internet** — "pesquise sobre..."
-- **Resolver problemas** — "nao consigo instalar isso", "apareceu um erro"
-
-**Dicas:**
-- Pergunte de forma natural, como se estivesse falando com uma pessoa
-- Se quiser uma explicacao mais detalhada, peca: "me explique detalhadamente"
-- Se algo nao ficou claro, diga: "nao entendi, pode explicar de novo?"
-
-Vamos comecar! Pergunte o que precisar.
-"""
-        html = markdown.markdown(welcome, extensions=['extra'])
-        styled = f"""<div style="margin-bottom: 15px;"><b style="color: #0078d4;">🦅 Áquila:</b><div style="margin-top: 4px;">{html}</div></div>"""
+    def _show_welcome(self):
+        """Mostra a apresentacao da Aquila no chat (em texto, para ler junto)."""
+        import html as htmlmod
+        safe = htmlmod.escape(WELCOME_TEXT).replace("\n", "<br>")
+        styled = f"""<div style="margin-bottom: 15px;"><b style="color: #0078d4;">🦅 Áquila:</b><div style="margin-top: 4px;">{safe}</div></div>"""
         self.chat_display.append(styled)
-        try:
-            with open(flag, "w") as f:
-                f.write("done")
-        except:
-            pass
+
+    def _start_welcome(self):
+        """Fala a apresentacao de voz (audio pre-gerado em cache na 1a vez)."""
+        if self._text_only_mode or self._ptt_recording:
+            return
+        subtitle = AquilaVoice.clean_text(WELCOME_TEXT)
+        cache = os.path.expanduser("~/.cache/aquila/welcome.mp3")
+
+        def on_play(word_timings):
+            self.welcome_speech_started.emit(word_timings, subtitle)
+
+        def run():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(
+                    self.voice.speak(WELCOME_TEXT, on_start=on_play, cache_path=cache)
+                )
+            except Exception as e:
+                log_event("WARNING", f"Apresentacao de voz: {e}")
+            finally:
+                self.welcome_finished.emit()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_welcome_speech_started(self, timings, subtitle):
+        if self._ptt_recording:
+            self.voice.stop()
+            return
+        self.character.set_speaking()
+        self.character.show_subtitles(timings, subtitle)
+
+    def _on_welcome_finished(self):
+        if not self._ptt_recording:
+            self.character.set_idle()
 
     def initUI(self):
         self.setWindowFlags(
@@ -560,11 +824,13 @@ Vamos comecar! Pergunte o que precisar.
 
         self.main_layout.addWidget(self.chat_container)
 
-        self.chat_display.append("<b>Áquila:</b> Olá! Como posso ajudar?")
+        self.welcome_speech_started.connect(self._on_welcome_speech_started)
+        self.welcome_finished.connect(self._on_welcome_finished)
 
         self._init_tray()
         self.character = CharacterWidget()
         self.character.show()
+        self._sync_quadrant_menu()
         self._text_only_mode = False
         self._action_log = ActionLog()
 
@@ -578,6 +844,174 @@ Vamos comecar! Pergunte o que precisar.
         self._shortcut.activated.connect(self._toggle_visibility)
         self._shortcut.setEnabled(False)
         self._hotkey_enabled = False
+
+        self._ptt_recording = False
+        self._recorder = AudioRecorder()
+        self._stt = None
+        self.stt_loaded.connect(self._on_stt_loaded)
+        self.ptt_partial.connect(self._on_ptt_partial)
+        self.ptt_final_done.connect(self._on_final_transcript)
+        self._last_spoken = False
+        self._ptt_gen = 0
+        self._live_stop = None
+        self._ptt_listener = HotkeyListener()
+        self._ptt_listener.pressed.connect(self._on_ptt_pressed)
+        self._ptt_listener.released.connect(self._on_ptt_released)
+        self._ptt_listener.move_pressed.connect(self._cycle_quadrant)
+        self._ptt_listener.start()
+        self._ptt_max_timer = QTimer(self)
+        self._ptt_max_timer.setSingleShot(True)
+        self._ptt_max_timer.setInterval(20000)
+        self._ptt_max_timer.timeout.connect(self._on_ptt_timeout)
+        self._start_stt_preload()
+        log_event("INFO", f"Push-to-talk ativo. Segure a tecla [{PTT_HOTKEY.upper()}] para falar.")
+
+    def _start_stt_preload(self):
+        """Carrega o modelo faster-whisper em thread daemon (nao trava a UI
+        nem causa crash no encerramento)."""
+        def loader():
+            log_event("INFO", "Carregando modelo de voz (primeira vez pode demorar)...")
+            stt = AquilaSTT()
+            stt.load()
+            self.stt_loaded.emit(stt)
+        threading.Thread(target=loader, daemon=True).start()
+
+    def _on_stt_loaded(self, stt):
+        self._stt = stt
+        if not stt.is_ready():
+            log_event("ERROR",
+                      f"STT indisponivel: {stt._load_error}.\n"
+                      "Instale com: pip install faster-whisper sounddevice")
+
+    def _on_ptt_pressed(self):
+        if self._ptt_recording:
+            return
+        if self.voice.is_speaking:
+            self.voice.stop()  # interrompe a apresentacao de voz, se houver
+        self._ptt_gen += 1
+        self._ptt_recording = True
+        self._recorder.start()
+        self.character.set_listening()
+        self.update()  # assegura redraw do widget
+        if self._stt is not None and self._stt.is_ready():
+            # O Event e capturado numa variavel local: mesmo que o release
+            # zere self._live_stop, a thread continua enxergando o evento
+            # (evita 'NoneType' has no attribute 'is_set').
+            stop_ev = threading.Event()
+            self._live_stop = stop_ev
+            self._live_last_frame = 0
+            gen = self._ptt_gen
+
+            def loop():
+                import time
+                try:
+                    while not stop_ev.is_set():
+                        time.sleep(1.2)
+                        if stop_ev.is_set():
+                            break
+                        audio, total = self._recorder.get_audio_from(self._live_last_frame)
+                        self._live_last_frame = total
+                        if audio.size < self._recorder.sample_rate // 2:
+                            continue
+                        try:
+                            text = self._stt.transcribe(audio).strip()
+                        except Exception:
+                            continue
+                        if text:
+                            self.ptt_partial.emit(text, gen)
+                except Exception as e:
+                    log_event("WARNING", f"Transcricao parcial encerrada: {e}")
+
+            threading.Thread(target=loop, daemon=True).start()
+        self._ptt_max_timer.start()
+
+    def _on_ptt_partial(self, text, gen):
+        if gen != self._ptt_gen:
+            return  # transcricao atrasada de uma gravacao antiga
+        if not self._ptt_recording:
+            return  # gravacao ja encerrada
+        self.character.set_listening_text(text)
+
+    def _on_ptt_released(self):
+        if not self._ptt_recording:
+            return
+        self._ptt_recording = False
+        self._ptt_max_timer.stop()
+        if self._live_stop is not None:
+            self._live_stop.set()
+            self._live_stop = None
+        self._recorder.stop()
+        self.character.hide_listening()
+
+        if not self._recorder.has_audio():
+            return
+        if self._stt is None or not self._stt.is_ready():
+            self.character.show_transient_message(
+                "Modelo de voz ainda carregando. Tente de novo em instantes."
+            )
+            return
+        gen = self._ptt_gen
+
+        def work():
+            try:
+                audio = self._recorder.get_audio()
+                text = self._stt.transcribe(audio).strip()
+            except Exception as e:
+                log_event("ERROR", f"Falha na transcricao: {e}")
+                text = ""
+            self.ptt_final_done.emit(text, gen)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_ptt_timeout(self):
+        log_event("WARNING", "Gravacao interrompida (tempo maximo atingido).")
+        self._on_ptt_released()
+
+    def _on_final_transcript(self, text, gen):
+        if gen != self._ptt_gen:
+            return  # resultado de uma gravacao antiga; ignora
+        if text:
+            self._submit_text(text, spoken=True)
+            return
+        dur = self._recorder.duration()
+        rms = self._recorder.rms()
+        log_event("WARNING", f"Sem transcricao ({dur:.1f}s de audio, RMS {rms:.4f}).")
+        if rms < 0.005:
+            self.character.show_transient_message(
+                "Nao ouvi sua voz. Verifique o microfone."
+            )
+        else:
+            self.character.show_transient_message(
+                "Nao entendi o que voce falou. Tente de novo."
+            )
+
+    def _set_quadrant(self, n):
+        self.character.set_quadrant(n)
+        self._sync_quadrant_menu()
+        self._notify_quadrant_move(n)
+
+    def _cycle_quadrant(self):
+        n = self.character.next_quadrant()
+        self._sync_quadrant_menu()
+        self._notify_quadrant_move(n)
+
+    def _notify_quadrant_move(self, n):
+        log_event("INFO",
+                  f"Personagem movida para o "
+                  f"{CharacterWidget.QUADRANT_NAMES[n]}.")
+        # Nao substitui as legendas de fala (karaoke) caso a Aquila esteja
+        # falando no momento da mudanca de quadrante.
+        if not self.character.is_subtitling():
+            self.character.show_transient_message(
+                f"Áquila movida para o {CharacterWidget.QUADRANT_NAMES[n]}."
+            )
+
+    def _sync_quadrant_menu(self):
+        if not hasattr(self, '_quadrant_actions'):
+            return
+        cur = self.character.quadrant
+        for i, act in enumerate(self._quadrant_actions):
+            act.setChecked(i == cur)
 
     def _init_tray(self):
         self.tray_icon = QSystemTrayIcon(self)
@@ -611,6 +1045,17 @@ Vamos comecar! Pergunte o que precisar.
         self.tray_hotkey.setChecked(False)
         self.tray_hotkey.triggered.connect(self._setup_hotkey)
         tray_menu.addAction(self.tray_hotkey)
+
+        # Posicao da personagem: os 4 quadrantes da tela
+        self.quadrant_menu = QMenu("Posição da personagem", self)
+        self._quadrant_actions = []
+        for i, name in enumerate(CharacterWidget.QUADRANT_NAMES):
+            act = QAction(name, self)
+            act.setCheckable(True)
+            act.triggered.connect(lambda checked, n=i: self._set_quadrant(n))
+            self.quadrant_menu.addAction(act)
+            self._quadrant_actions.append(act)
+        tray_menu.addMenu(self.quadrant_menu)
 
         tray_menu.addSeparator()
 
@@ -674,9 +1119,22 @@ Vamos comecar! Pergunte o que precisar.
             self.tray_icon.hide()
         except:
             pass
+        try:
+            if self._ptt_recording:
+                self._recorder.stop()
+            self._ptt_listener.shutdown()
+        except Exception:
+            pass
         self.character.close()
-        QApplication.quit()
-        sys.exit(0)
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        # Encerra o processo direto: evita o abort do Qt
+        # ("QThread: Destroyed while thread is still running") quando alguma
+        # thread de fundo ainda esta ativa no momento da saida (ex.: download
+        # do modelo de voz, resposta do cerebro em andamento).
+        os._exit(0)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -744,6 +1202,11 @@ Vamos comecar! Pergunte o que precisar.
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
+            self.input_field.clear()
+            self._submit_text(text, spoken=False)
+
+    def _submit_text(self, text, spoken=False):
+        if text:
             user_msg = f"""
             <div style="margin-bottom: 10px;">
                 <b style="color: #00d4ff;">👤 Você:</b>
@@ -752,7 +1215,6 @@ Vamos comecar! Pergunte o que precisar.
             """
             self.chat_display.append(user_msg)
 
-            self.input_field.clear()
             self.input_field.setEnabled(False)
 
             # Adiciona animação de status
@@ -780,6 +1242,10 @@ Vamos comecar! Pergunte o que precisar.
                 img.save(buffered, format="JPEG", quality=85)
                 return base64.b64encode(buffered.getvalue()).decode('utf-8')
 
+            if self.voice.is_speaking:
+                self.voice.stop()  # para a apresentacao de voz antes de responder
+
+            self._last_spoken = spoken
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             # Atualizar a chamada no worker para suportar o flash
             self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_preview)
@@ -824,7 +1290,8 @@ Vamos comecar! Pergunte o que precisar.
         response = worker.brain.ask(
             worker.question,
             screen_context=screen_text,
-            vision_callback=flash_callback if needs_vision else None
+            vision_callback=flash_callback if needs_vision else None,
+            spoken=self._last_spoken
         )
 
         if not worker._is_running: return

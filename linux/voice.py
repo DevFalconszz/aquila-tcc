@@ -1,5 +1,8 @@
+import hashlib
+import json
 import os
 import re
+import shutil
 import tempfile
 import asyncio
 import threading
@@ -32,15 +35,51 @@ class AquilaVoice:
             except:
                 pass
 
-    async def speak(self, text, on_start=None):
+    @staticmethod
+    def _timings_path(cache_path):
+        return cache_path + ".timings.json"
+
+    @staticmethod
+    def _text_hash(text):
+        return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+    def _save_cache(self, cache_path, audio_path, timings, text_hash):
+        """Salva o audio gerado + timings das palavras para reuso futuro."""
+        try:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            shutil.copyfile(audio_path, cache_path)
+            with open(self._timings_path(cache_path), "w") as f:
+                json.dump({
+                    "text_hash": text_hash,
+                    "timings": [[t[0], int(t[1]), int(t[2])] for t in timings],
+                }, f)
+        except Exception:
+            pass
+
+    def _load_cached(self, cache_path, text_hash):
+        """Retorna os timings cacheados se o cache for valido (mesmo texto).
+        Retorna None se faltar, estiver corrompido ou for de outro texto."""
+        try:
+            with open(self._timings_path(cache_path)) as f:
+                data = json.load(f)
+            if data.get("text_hash") != text_hash:
+                return None
+            return [tuple(t) for t in data.get("timings", [])]
+        except Exception:
+            return None
+
+    async def speak(self, text, on_start=None, cache_path=None):
+        """Sintetiza e toca 'text'.
+
+        Se 'cache_path' for informado e o arquivo ja existir, toca o audio
+        pre-gerado (sem chamar o TTS), usando os timings cacheados.
+        """
         cleaned = self.clean_text(text)
         if not cleaned:
             return []
 
         self.is_speaking = True
-
-        fd, path = tempfile.mkstemp(suffix=".mp3")
-        os.close(fd)
+        text_hash = self._text_hash(cleaned)
 
         done = threading.Event()
 
@@ -56,43 +95,56 @@ class AquilaVoice:
                     done.set()
                     raise
 
-        word_timings = []
-        audio_chunks = []
-
+        timings = []
+        path = None
         try:
-            communicate = edge_tts.Communicate(
-                cleaned, self.voice, boundary="WordBoundary"
-            )
+            cached = self._load_cached(cache_path, text_hash) if cache_path else None
+            if cached is not None:
+                # Audio pre-gerado: pula a sintese e usa os timings cacheados
+                timings = cached
+                path = cache_path
+            else:
+                fd, path = tempfile.mkstemp(suffix=".mp3")
+                os.close(fd)
+                audio_chunks = []
 
-            async for chunk in communicate.stream():
-                if not self.is_speaking:
-                    break
-                t = chunk["type"]
-                if t == "WordBoundary":
-                    offset_ms = chunk["offset"] // 10000
-                    duration_ms = chunk["duration"] // 10000
-                    word_timings.append((chunk["text"], offset_ms, offset_ms + duration_ms))
-                elif t == "audio":
-                    audio_chunks.append(chunk["data"])
+                communicate = edge_tts.Communicate(
+                    cleaned, self.voice, boundary="WordBoundary"
+                )
 
-            if not self.is_speaking or not audio_chunks:
-                try:
-                    os.unlink(path)
-                except:
-                    pass
-                return []
+                async for chunk in communicate.stream():
+                    if not self.is_speaking:
+                        break
+                    t = chunk["type"]
+                    if t == "WordBoundary":
+                        offset_ms = chunk["offset"] // 10000
+                        duration_ms = chunk["duration"] // 10000
+                        timings.append((chunk["text"], offset_ms, offset_ms + duration_ms))
+                    elif t == "audio":
+                        audio_chunks.append(chunk["data"])
 
-            with open(path, "wb") as f:
-                for c in audio_chunks:
-                    f.write(c)
+                if not self.is_speaking or not audio_chunks:
+                    try:
+                        os.unlink(path)
+                    except Exception:
+                        pass
+                    return []
+
+                with open(path, "wb") as f:
+                    for c in audio_chunks:
+                        f.write(c)
+
+                if cache_path:
+                    self._save_cache(cache_path, path, timings, text_hash)
 
             gen = _TrackedGen(miniaudio.stream_file(path))
             next(gen)
-            self._device = miniaudio.PlaybackDevice()
-            self._device.start(gen)
+            device = miniaudio.PlaybackDevice()
+            self._device = device
+            device.start(gen)
 
             if on_start:
-                on_start(word_timings)
+                on_start(timings)
 
             while self.is_speaking and not done.is_set():
                 await asyncio.sleep(0.1)
@@ -100,18 +152,22 @@ class AquilaVoice:
             await asyncio.sleep(0.3)
 
             try:
-                self._device.stop()
-            except:
+                device.stop()
+            except Exception:
                 pass
-            self._device = None
+            # So limpa a referencia se ainda for o nosso device (evita
+            # desfazer um device de outra reproducao que ja tenha comecado).
+            if self._device is device:
+                self._device = None
 
-            return word_timings
+            return timings
         except asyncio.CancelledError:
             return []
         except Exception:
             return []
         finally:
-            try:
-                os.unlink(path)
-            except:
-                pass
+            if path and path != cache_path:
+                try:
+                    os.unlink(path)
+                except Exception:
+                    pass

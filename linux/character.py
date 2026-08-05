@@ -1,24 +1,50 @@
 import os
 import re
+import json
 import html as htmlmod
 from PyQt6.QtWidgets import QWidget, QApplication, QLabel
 from PyQt6.QtCore import Qt, QTimer, QElapsedTimer
-from PyQt6.QtGui import QPainter, QPixmap, QFont
+from PyQt6.QtGui import QPainter, QPixmap
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 
 SUB_WIDTH = 380
 HOLD_BETWEEN_MS = 400
 
+SETTINGS_DIR = os.path.expanduser("~/.config/aquila")
+SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
+
+
 class Segment:
     __slots__ = ("text", "timings", "ranges", "start_ms", "end_ms", "offset")
 
+
 class CharacterWidget(QWidget):
+    """Personagem da Aquila.
+
+    A janela tem TAMANHO FIXO (SUB_WIDTH x full_height) em qualquer estado:
+    a personagem fica parada em um dos 4 quadrantes da tela e a legenda
+    aparece em um espaco reservado ACIMA dela (quadrantes de baixo) ou
+    ABAIXO dela (quadrantes de cima) - sem redimensionar nem deslocar a
+    personagem quando as legendas aparecem.
+    """
+
+    # Nomes dos 4 quadrantes (ordem: inferior-esquerdo, inferior-direito,
+    # superior-esquerdo, superior-direito), usados no menu da bandeja e nos
+    # avisos de movimento.
+    QUADRANT_NAMES = [
+        "canto inferior esquerdo",
+        "canto inferior direito",
+        "canto superior esquerdo",
+        "canto superior direito",
+    ]
+
     def __init__(self, size=180):
         super().__init__()
         self._size = size
-        self._base_height = size
         self._full_height = size + 100
+        self.quadrant = self._load_quadrant()
+        self._char_at_top = self.quadrant >= 2
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
@@ -26,14 +52,18 @@ class CharacterWidget(QWidget):
             Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # A area invisivel da janela (onde a legenda fica) nao bloqueia
+        # cliques nos programas que estao por baixo dela.
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
         self.idle_frames = self._load_folder("IDLE-Aquila")
         self.speak_frames = self._load_folder("SPEAK-Aquila")
         self.current_frames = self.idle_frames
         self.current_idx = 0
 
-        self.resize(size, self._base_height)
-        self._position_bottom_left()
+        # Tamanho FIXO: nunca muda, entao a personagem nunca sobe/desce.
+        self.resize(SUB_WIDTH, self._full_height)
+        self._position_quadrant()
 
         self.subtitle_label = QLabel(self)
         self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -41,15 +71,17 @@ class CharacterWidget(QWidget):
         self.subtitle_label.setWordWrap(True)
         self.subtitle_label.setStyleSheet("""
             QLabel {
-                color: rgba(255, 255, 255, 0.85);
+                color: rgba(255, 255, 255, 0.95);
                 font-size: 14px;
-                background: rgba(0, 0, 0, 90);
+                background: rgba(0, 0, 0, 235);
                 border-radius: 10px;
                 padding: 8px 14px;
                 white-space: pre-wrap;
             }
         """)
         self.subtitle_label.setFixedWidth(SUB_WIDTH)
+        # Nunca deixa a legenda cobrir a personagem (espaco reservado).
+        self.subtitle_label.setMaximumHeight(self._full_height - self._size - 12)
         self.subtitle_label.hide()
 
         self.timer = QTimer(self)
@@ -59,12 +91,75 @@ class CharacterWidget(QWidget):
         self._subtitle_timer = QTimer(self)
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
+
+        self._transient_timer = QTimer(self)
+        self._transient_timer.setSingleShot(True)
+        self._transient_timer.timeout.connect(self.hide_subtitle)
+        self._listening = False
         self._segments = []
         self._current_seg = 0
         self._word_ranges = []
         self._word_timings = []
         self._subtitle_elapsed = QElapsedTimer()
         self._last_word_idx = -1
+
+    # ---- Quadrantes ----------------------------------------------------
+
+    def _load_quadrant(self):
+        try:
+            with open(SETTINGS_PATH) as f:
+                q = int(json.load(f).get("character_quadrant", 0))
+            return q % 4
+        except Exception:
+            return 0
+
+    def _save_quadrant(self):
+        try:
+            os.makedirs(SETTINGS_DIR, exist_ok=True)
+            data = {}
+            try:
+                with open(SETTINGS_PATH) as f:
+                    data = json.load(f)
+            except Exception:
+                pass
+            data["character_quadrant"] = self.quadrant
+            with open(SETTINGS_PATH, "w") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
+
+    def set_quadrant(self, n):
+        """Move a personagem para um dos 4 quadrantes (0 a 3)."""
+        self.quadrant = n % 4
+        self._char_at_top = self.quadrant >= 2
+        self._position_quadrant()
+        self._reposition_label()
+        self._save_quadrant()
+
+    def next_quadrant(self):
+        """Cicla para o proximo quadrante. Retorna o novo indice."""
+        self.set_quadrant((self.quadrant + 1) % 4)
+        return self.quadrant
+
+    def _position_quadrant(self):
+        screen = QApplication.primaryScreen().availableGeometry()
+        w = self.width()
+        h = self.height()
+        if self.quadrant == 0:      # inferior esquerdo
+            x = 20
+            y = screen.height() - h - 20
+        elif self.quadrant == 1:    # inferior direito
+            x = screen.width() - w - 20
+            y = screen.height() - h - 20
+        elif self.quadrant == 2:    # superior esquerdo
+            x = 20
+            y = 20
+        else:                       # superior direito
+            x = screen.width() - w - 20
+            y = 20
+        self.move(x, y)
+
+    # ---- Frames / animacao ---------------------------------------------
 
     def _asset_path(self, *parts):
         return os.path.join(ASSETS_DIR, "animations", *parts)
@@ -95,6 +190,82 @@ class CharacterWidget(QWidget):
         self.current_idx = 0
         self.timer.setInterval(250)
         self.timer.start()
+
+    def set_listening(self):
+        """Estado de escuta (push-to-talk): mostra indicador de gravacao."""
+        if not self.idle_frames:
+            return
+        self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = True
+        self.current_frames = self.idle_frames
+        self.current_idx = 0
+        self.timer.setInterval(300)
+        self.timer.start()
+        self.subtitle_label.show()
+        self._set_listening_html("Ouvindo... fale agora")
+        self._reposition_label()
+
+    def set_listening_text(self, text):
+        """Atualiza a transcricao parcial enquanto o usuario fala."""
+        if not self._listening:  # ignora transcricoes atrasadas apos soltar a tecla
+            return
+        if not text.strip():
+            return
+        self._set_listening_html("Ouvindo: " + text)
+        self._reposition_label()
+
+    def _set_listening_html(self, content):
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: #ffffff;
+                font-size: 13px;
+                background: rgba(190, 20, 55, 225);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.setText(
+            "<b style='color:#ffb3c1;'>●</b> " + htmlmod.escape(content)
+        )
+
+    def show_transient_message(self, text, duration_ms=3500):
+        """Mostra uma mensagem curta no espaco da legenda (ex.: avisos)."""
+        self._subtitle_timer.stop()
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: rgba(255, 255, 255, 0.97);
+                font-size: 14px;
+                background: rgba(0, 0, 0, 220);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.setText(htmlmod.escape(text))
+        self.subtitle_label.show()
+        self._reposition_label()
+        self._transient_timer.start(duration_ms)
+
+    def hide_listening(self):
+        self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = False
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: rgba(255, 255, 255, 0.95);
+                font-size: 14px;
+                background: rgba(0, 0, 0, 235);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.hide()
+        self.set_idle()
+
+    # ---- Legendas (karaoke) --------------------------------------------
 
     def _compute_word_ranges(self, text, timings):
         text_words = re.findall(r'\S+', text)
@@ -158,28 +329,31 @@ class CharacterWidget(QWidget):
 
         return segs
 
+    def is_subtitling(self):
+        """True se a personagem esta exibindo legendas de fala (karaoke)."""
+        return bool(self._segments)
+
     def show_subtitles(self, word_timings, original_text=""):
         self._word_timings = word_timings
         if not word_timings or not original_text:
             return
+        self._transient_timer.stop()
         self._word_ranges = self._compute_word_ranges(original_text, word_timings)
         self._segments = self._build_segments(original_text, word_timings, self._word_ranges)
         self._current_seg = 0
         self._last_word_idx = -1
         self._subtitle_elapsed.start()
-        self.resize(SUB_WIDTH, self._full_height)
-        self._position_bottom_left()
         self.subtitle_label.show()
         self._subtitle_timer.start()
 
     def hide_subtitle(self):
         self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = False
         self.subtitle_label.hide()
         self._segments = []
         self._word_timings = []
         self._word_ranges = []
-        self.resize(self._size, self._base_height)
-        self._position_bottom_left()
 
     def hide_character(self):
         self.hide()
@@ -238,11 +412,16 @@ class CharacterWidget(QWidget):
             self._reposition_label()
 
     def _reposition_label(self):
+        """Posiciona a legenda no slot fixo da janela:
+        abaixo da personagem (quadrantes de cima) ou acima (quadrantes de baixo)."""
         self.subtitle_label.adjustSize()
         lw = self.subtitle_label.width()
         cx = (SUB_WIDTH - lw) // 2
         lh = self.subtitle_label.height()
-        cy = self._size + (self._full_height - self._size - lh) // 2
+        if self._char_at_top:
+            cy = self._size + 12
+        else:
+            cy = 12
         self.subtitle_label.move(max(0, cx), max(0, cy))
 
     def _next_frame(self):
@@ -262,11 +441,10 @@ class CharacterWidget(QWidget):
         )
         painter = QPainter(self)
         x = (self.width() - scaled.width()) // 2
-        y = 0
+        if self._char_at_top:
+            y = 0
+        else:
+            # Quadrantes de baixo: personagem apoiada na borda inferior,
+            # legenda no espaco acima dela.
+            y = self.height() - scaled.height()
         painter.drawPixmap(x, y, scaled)
-
-    def _position_bottom_left(self):
-        screen = QApplication.primaryScreen().availableGeometry()
-        x = 20
-        y = screen.height() - self.height() - 80
-        self.move(x, y)
