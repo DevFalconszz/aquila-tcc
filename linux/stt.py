@@ -1,63 +1,80 @@
 """
-Modulo de reconhecimento de fala (Speech-to-Text) usando faster-whisper,
-mais um gravador de audio via sounddevice para push-to-talk.
+Modulo de reconhecimento de fala (Speech-to-Text) via Google.
+
+Usa a biblioteca SpeechRecognition com o reconhecedor do Google
+(recognize_google): gratuito, sem chave de API e sem modelo local.
+Rapido e leve - nao depende de faster-whisper nem de binario FLAC
+externo (a biblioteca ja embute o conversor para Linux/Windows).
 
 Dependencias:
-    pip install faster-whisper sounddevice
+    pip install SpeechRecognition sounddevice
 """
 
 import threading
 
 import numpy as np
 
-class AquilaSTT:
-    """Reconhecimento de fala local via faster-whisper (CPU)."""
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None
 
-    def __init__(self, model_size="base", language="pt"):
-        self.model_size = model_size
+# Aliases seguros para o main.py: mesmo sem a biblioteca instalada, os
+# `except` continuam validos (caem em RuntimeError generico).
+UnknownValueError = sr.UnknownValueError if sr is not None else RuntimeError
+RequestError = sr.RequestError if sr is not None else RuntimeError
+
+
+class AquilaSTT:
+    """Reconhecimento de fala na nuvem via Google (recognize_google)."""
+
+    # Tempo maximo de espera pela resposta do Google (evita travar a thread).
+    REQUEST_TIMEOUT = 8
+
+    def __init__(self, language="pt-BR"):
         self.language = language
-        self.model = None
         self._load_error = None
+        self._recognizer = None
+        if sr is None:
+            self._load_error = "biblioteca 'SpeechRecognition' nao instalada"
+            return
+        try:
+            self._recognizer = sr.Recognizer()
+            self._recognizer.operation_timeout = self.REQUEST_TIMEOUT
+        except Exception as e:
+            self._load_error = str(e)
 
     def load(self):
-        if self.model is None and self._load_error is None:
-            try:
-                from faster_whisper import WhisperModel
-                self.model = WhisperModel(
-                    self.model_size, device="cpu", compute_type="int8"
-                )
-            except Exception as e:
-                self._load_error = str(e)
-                self.model = None
+        """Compatibilidade: nao ha modelo local para carregar (STT e na nuvem)."""
         return self
 
     def is_ready(self):
-        return self.model is not None
+        return self._recognizer is not None
 
     def transcribe(self, audio, language=None):
-        """audio: np.ndarray float32 mono 16kHz. Retorna o texto transcrito."""
-        lang = language or self.language
-        if self.model is None:
-            self.load()
-            if self.model is None:
-                raise RuntimeError(f"Modelo de voz indisponivel: {self._load_error}")
-        audio = np.asarray(audio, dtype=np.float32)
-        if audio.ndim > 1:
-            audio = audio.flatten()
-        # vad_filter=False: em gravacoes push-to-talk curtas o VAD pode
-        # descartar tudo (microfone baixo), resultando em transcricao vazia.
-        segments, _info = self.model.transcribe(
-            audio, language=lang, beam_size=1, vad_filter=False, without_timestamps=True
-        )
-        return "".join(seg.text for seg in segments).strip()
+        """audio: np.ndarray float32 mono 16kHz. Retorna o texto transcrito.
+
+        Lanca sr.UnknownValueError se o Google nao entender o audio e
+        sr.RequestError se houver problema de rede/quota/limite.
+        """
+        if self._recognizer is None:
+            raise RuntimeError(f"STT indisponivel: {self._load_error}")
+        audio = np.asarray(audio, dtype=np.float32).flatten()
+        if audio.size == 0:
+            raise RuntimeError("Sem audio para transcrever.")
+        # float32 [-1,1] -> PCM 16-bit (formato esperado pelo Google)
+        pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
+        data = sr.AudioData(pcm16.tobytes(), sample_rate=16000, sample_width=2)
+        return self._recognizer.recognize_google(
+            data, language=language or self.language
+        ).strip()
 
 
 class AudioRecorder:
     """Grava audio da entrada padrao (microfone) em buffer de memoria.
 
     Thread-safe: o callback do sounddevice roda em thread propria e o
-    buffer e protegido por lock, permitindo leitura por outras threads
-    (transcricao parcial em background).
+    buffer e protegido por lock, permitindo leitura por outras threads.
     """
 
     def __init__(self, sample_rate=16000):
@@ -104,15 +121,6 @@ class AudioRecorder:
                 return np.zeros(0, dtype=np.float32)
             data = np.concatenate(self._frames, axis=0).flatten()
         return data
-
-    def get_audio_from(self, start_frame):
-        """Retorna (audio a partir do frame start_frame, total de frames)."""
-        with self._lock:
-            total = len(self._frames)
-            if start_frame >= total:
-                return np.zeros(0, dtype=np.float32), total
-            data = np.concatenate(self._frames[start_frame:], axis=0).flatten()
-        return data, total
 
     def duration(self):
         return len(self.get_audio()) / self.sample_rate

@@ -112,7 +112,7 @@ from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
 from character import CharacterWidget
-from stt import AquilaSTT, AudioRecorder
+from stt import AquilaSTT, AudioRecorder, UnknownValueError, RequestError
 
 PTT_HOTKEY = "r"
 # Tecla que move a personagem entre os 4 quadrantes da tela.
@@ -121,9 +121,8 @@ MOVE_HOTKEY = "f9"
 WELCOME_TEXT = (
     "Olá! Eu sou a Áquila, sua assistente virtual para o computador. "
     "Estou aqui para ajudar você a resolver problemas e aprender a usar o sistema. "
-    "É muito fácil conversar comigo! Para falar, segure a tecla R do teclado e "
-    "fale o que você precisar. Enquanto você fala, eu escrevo aqui na tela o que "
-    "você está dizendo. Quando terminar, solte a tecla R, e eu vou responder. "
+    "É muito fácil conversar comigo! Para falar, segure a tecla R do teclado, "
+    "fale o que você precisar e solte a tecla quando terminar, e eu vou responder. "
     "Se preferir escrever, é só digitar aqui embaixo e apertar Enter. "
     "E para me mover pela tela, é só apertar a tecla F9. "
     "Vamos começar! O que você gostaria de saber?"
@@ -554,9 +553,9 @@ class ActionLog:
 
 class AquilaChat(QMainWindow):
     # Sinais emitidos por threads de fundo (STT, push-to-talk e apresentacao)
-    stt_loaded = pyqtSignal(object)
-    ptt_partial = pyqtSignal(str, int)  # (texto, geracao) para ignorar transcricoes antigas
-    ptt_final_done = pyqtSignal(str, int)
+    # ptt_final_done: (texto, geracao, status) onde status e
+    # 'ok' | 'unknown' | 'request' | 'error' para mensagens amigaveis.
+    ptt_final_done = pyqtSignal(str, int, str)
     welcome_speech_started = pyqtSignal(list, str)
     welcome_finished = pyqtSignal()
 
@@ -847,13 +846,10 @@ X-GNOME-Autostart-enabled=true
 
         self._ptt_recording = False
         self._recorder = AudioRecorder()
-        self._stt = None
-        self.stt_loaded.connect(self._on_stt_loaded)
-        self.ptt_partial.connect(self._on_ptt_partial)
+        self._stt = AquilaSTT()
         self.ptt_final_done.connect(self._on_final_transcript)
         self._last_spoken = False
         self._ptt_gen = 0
-        self._live_stop = None
         self._ptt_listener = HotkeyListener()
         self._ptt_listener.pressed.connect(self._on_ptt_pressed)
         self._ptt_listener.released.connect(self._on_ptt_released)
@@ -863,25 +859,13 @@ X-GNOME-Autostart-enabled=true
         self._ptt_max_timer.setSingleShot(True)
         self._ptt_max_timer.setInterval(20000)
         self._ptt_max_timer.timeout.connect(self._on_ptt_timeout)
-        self._start_stt_preload()
-        log_event("INFO", f"Push-to-talk ativo. Segure a tecla [{PTT_HOTKEY.upper()}] para falar.")
-
-    def _start_stt_preload(self):
-        """Carrega o modelo faster-whisper em thread daemon (nao trava a UI
-        nem causa crash no encerramento)."""
-        def loader():
-            log_event("INFO", "Carregando modelo de voz (primeira vez pode demorar)...")
-            stt = AquilaSTT()
-            stt.load()
-            self.stt_loaded.emit(stt)
-        threading.Thread(target=loader, daemon=True).start()
-
-    def _on_stt_loaded(self, stt):
-        self._stt = stt
-        if not stt.is_ready():
+        if self._stt.is_ready():
+            log_event("INFO", "Reconhecimento de voz: Google Speech (sem modelo local).")
+        else:
             log_event("ERROR",
-                      f"STT indisponivel: {stt._load_error}.\n"
-                      "Instale com: pip install faster-whisper sounddevice")
+                      f"STT indisponivel: {self._stt._load_error}.\n"
+                      "Instale com: pip install SpeechRecognition sounddevice")
+        log_event("INFO", f"Push-to-talk ativo. Segure a tecla [{PTT_HOTKEY.upper()}] para falar.")
 
     def _on_ptt_pressed(self):
         if self._ptt_recording:
@@ -893,73 +877,46 @@ X-GNOME-Autostart-enabled=true
         self._recorder.start()
         self.character.set_listening()
         self.update()  # assegura redraw do widget
-        if self._stt is not None and self._stt.is_ready():
-            # O Event e capturado numa variavel local: mesmo que o release
-            # zere self._live_stop, a thread continua enxergando o evento
-            # (evita 'NoneType' has no attribute 'is_set').
-            stop_ev = threading.Event()
-            self._live_stop = stop_ev
-            self._live_last_frame = 0
-            gen = self._ptt_gen
-
-            def loop():
-                import time
-                try:
-                    while not stop_ev.is_set():
-                        time.sleep(1.2)
-                        if stop_ev.is_set():
-                            break
-                        audio, total = self._recorder.get_audio_from(self._live_last_frame)
-                        self._live_last_frame = total
-                        if audio.size < self._recorder.sample_rate // 2:
-                            continue
-                        try:
-                            text = self._stt.transcribe(audio).strip()
-                        except Exception:
-                            continue
-                        if text:
-                            self.ptt_partial.emit(text, gen)
-                except Exception as e:
-                    log_event("WARNING", f"Transcricao parcial encerrada: {e}")
-
-            threading.Thread(target=loop, daemon=True).start()
         self._ptt_max_timer.start()
-
-    def _on_ptt_partial(self, text, gen):
-        if gen != self._ptt_gen:
-            return  # transcricao atrasada de uma gravacao antiga
-        if not self._ptt_recording:
-            return  # gravacao ja encerrada
-        self.character.set_listening_text(text)
 
     def _on_ptt_released(self):
         if not self._ptt_recording:
             return
         self._ptt_recording = False
         self._ptt_max_timer.stop()
-        if self._live_stop is not None:
-            self._live_stop.set()
-            self._live_stop = None
         self._recorder.stop()
         self.character.hide_listening()
 
         if not self._recorder.has_audio():
             return
-        if self._stt is None or not self._stt.is_ready():
+        if not self._stt.is_ready():
             self.character.show_transient_message(
-                "Modelo de voz ainda carregando. Tente de novo em instantes."
+                "Reconhecimento de voz indisponivel. Instale: "
+                "pip install SpeechRecognition sounddevice"
             )
             return
         gen = self._ptt_gen
 
         def work():
+            text = ""
+            status = "ok"
+            audio = self._recorder.get_audio()
+            if len(audio) < self._recorder.sample_rate * 0.3 \
+                    or self._recorder.rms() < 0.005:
+                # Evita gastar uma requisicao do Google com silencio.
+                self.ptt_final_done.emit("", gen, "silence")
+                return
             try:
-                audio = self._recorder.get_audio()
-                text = self._stt.transcribe(audio).strip()
+                text = self._stt.transcribe(audio)
+            except UnknownValueError:
+                status = "unknown"  # Google nao entendeu o audio
+            except RequestError as e:
+                log_event("ERROR", f"Google STT: {e}")
+                status = "request"  # rede/quota indisponivel
             except Exception as e:
                 log_event("ERROR", f"Falha na transcricao: {e}")
-                text = ""
-            self.ptt_final_done.emit(text, gen)
+                status = "error"
+            self.ptt_final_done.emit(text, gen, status)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -967,16 +924,31 @@ X-GNOME-Autostart-enabled=true
         log_event("WARNING", "Gravacao interrompida (tempo maximo atingido).")
         self._on_ptt_released()
 
-    def _on_final_transcript(self, text, gen):
+    def _on_final_transcript(self, text, gen, status):
         if gen != self._ptt_gen:
             return  # resultado de uma gravacao antiga; ignora
-        if text:
+        if status == "ok" and text:
             self._submit_text(text, spoken=True)
+            return
+        if status == "request":
+            self.character.show_transient_message(
+                "Nao consegui falar com o Google. Verifique sua internet e tente de novo."
+            )
+            return
+        if status == "error":
+            self.character.show_transient_message(
+                "Erro ao transcrever o audio. Tente de novo."
+            )
+            return
+        if status == "silence":
+            self.character.show_transient_message(
+                "Nao ouvi sua voz. Verifique o microfone."
+            )
             return
         dur = self._recorder.duration()
         rms = self._recorder.rms()
         log_event("WARNING", f"Sem transcricao ({dur:.1f}s de audio, RMS {rms:.4f}).")
-        if rms < 0.005:
+        if rms < 0.005 or dur < 0.3:
             self.character.show_transient_message(
                 "Nao ouvi sua voz. Verifique o microfone."
             )

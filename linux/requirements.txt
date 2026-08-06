@@ -21,8 +21,8 @@ torch
 edge-tts
 miniaudio
 
-# --- Speech-to-Text (Push-to-Talk) ---
-faster-whisper
+# --- Speech-to-Text (Push-to-Talk, via Google) ---
+SpeechRecognition
 pynput
 sounddevice
 

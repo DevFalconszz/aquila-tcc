@@ -59,6 +59,10 @@ class CharacterWidget(QWidget):
         self._subtitle_timer = QTimer(self)
         self._subtitle_timer.setInterval(50)
         self._subtitle_timer.timeout.connect(self._update_subtitle)
+        self._transient_timer = QTimer(self)
+        self._transient_timer.setSingleShot(True)
+        self._transient_timer.timeout.connect(self._hide_transient)
+        self._listening = False
         self._segments = []
         self._current_seg = 0
         self._word_ranges = []
@@ -95,6 +99,79 @@ class CharacterWidget(QWidget):
         self.current_idx = 0
         self.timer.setInterval(250)
         self.timer.start()
+
+    def set_listening(self):
+        """Estado de escuta (push-to-talk): mostra indicador de gravacao."""
+        if not self.idle_frames:
+            return
+        self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = True
+        self.current_frames = self.idle_frames
+        self.current_idx = 0
+        self.timer.setInterval(300)
+        self.timer.start()
+        self.resize(SUB_WIDTH, self._full_height)
+        self._position_bottom_left()
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: #ffffff;
+                font-size: 13px;
+                background: rgba(190, 20, 55, 225);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.setText(
+            "<b style='color:#ffb3c1;'>●</b> Ouvindo... fale agora"
+        )
+        self.subtitle_label.show()
+        self._reposition_label()
+
+    def hide_listening(self):
+        self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = False
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: rgba(255, 255, 255, 0.85);
+                font-size: 14px;
+                background: rgba(0, 0, 0, 90);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.hide()
+        self.resize(self._size, self._base_height)
+        self._position_bottom_left()
+        self.set_idle()
+
+    def show_transient_message(self, text, duration_ms=3500):
+        """Mostra uma mensagem curta no espaco da legenda (ex.: avisos)."""
+        self._subtitle_timer.stop()
+        self.resize(SUB_WIDTH, self._full_height)
+        self._position_bottom_left()
+        self.subtitle_label.setStyleSheet("""
+            QLabel {
+                color: rgba(255, 255, 255, 0.97);
+                font-size: 14px;
+                background: rgba(0, 0, 0, 220);
+                border-radius: 10px;
+                padding: 8px 14px;
+                white-space: pre-wrap;
+            }
+        """)
+        self.subtitle_label.setText(htmlmod.escape(text))
+        self.subtitle_label.show()
+        self._reposition_label()
+        self._transient_timer.start(duration_ms)
+
+    def _hide_transient(self):
+        self.subtitle_label.hide()
+        self.resize(self._size, self._base_height)
+        self._position_bottom_left()
 
     def _compute_word_ranges(self, text, timings):
         text_words = re.findall(r'\S+', text)
@@ -162,6 +239,7 @@ class CharacterWidget(QWidget):
         self._word_timings = word_timings
         if not word_timings or not original_text:
             return
+        self._transient_timer.stop()
         self._word_ranges = self._compute_word_ranges(original_text, word_timings)
         self._segments = self._build_segments(original_text, word_timings, self._word_ranges)
         self._current_seg = 0
@@ -174,6 +252,8 @@ class CharacterWidget(QWidget):
 
     def hide_subtitle(self):
         self._subtitle_timer.stop()
+        self._transient_timer.stop()
+        self._listening = False
         self.subtitle_label.hide()
         self._segments = []
         self._word_timings = []

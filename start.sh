@@ -112,7 +112,7 @@ fi
 echo "${BLUE}[...]${RESET} Verificando dependencias Python..."
 $PYTHON -m pip install --upgrade pip --quiet $PIP_ARGS 2>/dev/null || true
 
-BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain_community langchain_chroma chromadb ollama requests keyboard sentencepiece faster-whisper pynput sounddevice"
+BASE_PKGS="PyQt6 markdown rich edge-tts miniaudio pillow mss easyocr langchain_community langchain_chroma chromadb ollama requests keyboard SpeechRecognition pynput sounddevice"
 _pip_ensure $BASE_PKGS || exit 1
 
 # ── Visao (torch + transformers, opcional) ──

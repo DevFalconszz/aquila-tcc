@@ -29,6 +29,11 @@ easyocr
 # --- Voice extras ---
 miniaudio
 
+# --- Speech-to-Text (Push-to-Talk, via Google) ---
+SpeechRecognition
+sounddevice
+pynput
+
 # --- Utils ---
 markdown
 pygetwindow

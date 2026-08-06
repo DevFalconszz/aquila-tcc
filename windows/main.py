@@ -109,6 +109,67 @@ from voice import AquilaVoice
 from vision import AquilaVision
 from brain import AquilaBrain
 from character import CharacterWidget
+from stt import AquilaSTT, AudioRecorder, UnknownValueError, RequestError
+
+PTT_HOTKEY = "r"
+
+class HotkeyListener(QThread):
+    """Thread que escuta a tecla global de push-to-talk (via pynput).
+
+    Funciona em Windows (e Linux sem X11). O debounce de 60ms evita que o
+    auto-repeat do teclado dispare press/release em loop.
+    """
+    pressed = pyqtSignal()
+    released = pyqtSignal()
+
+    _RELEASE_DEBOUNCE = 0.06
+
+    def __init__(self, key=PTT_HOTKEY):
+        super().__init__()
+        self.key = key
+        self._stop = False
+        self._key_down = False
+        self._pending_release = 0.0
+
+    def run(self):
+        try:
+            from pynput import keyboard
+        except Exception as e:
+            print(f"[PTT] pynput indisponivel: {e}")
+            return
+        import time
+
+        def target_key(k, target):
+            if isinstance(k, keyboard.Key):
+                return k.name == target
+            if isinstance(k, keyboard.KeyCode):
+                return k.char == target
+            return False
+
+        def on_press(k):
+            if target_key(k, self.key):
+                self._pending_release = 0.0  # auto-repeat cancela release
+                if not self._key_down:
+                    self._key_down = True
+                    self.pressed.emit()
+
+        def on_release(k):
+            if target_key(k, self.key):
+                if self._key_down and not self._pending_release:
+                    self._pending_release = time.time()
+
+        with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
+            while not self._stop:
+                if (self._pending_release
+                        and (time.time() - self._pending_release) > self._RELEASE_DEBOUNCE):
+                    self._pending_release = 0.0
+                    self._key_down = False
+                    self.released.emit()
+                listener.join(0.05)
+
+    def shutdown(self):
+        self._stop = True
+        self.wait(3000)
 
 class CaptureNotification(QWidget):
     """Um popup moderno que aparece no canto superior esquerdo e desliza para baixo ao sumir."""
@@ -306,6 +367,10 @@ class ActionLog:
         return None
 
 class AquilaChat(QMainWindow):
+    # ptt_final_done: (texto, geracao, status) onde status e
+    # 'ok' | 'unknown' | 'request' | 'error' para mensagens amigaveis.
+    ptt_final_done = pyqtSignal(str, int, str)
+
     def __init__(self):
         super().__init__()
         print_banner()
@@ -391,6 +456,10 @@ Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computa
 - **Ler a tela** — "o que aparece nessa janela?", "tem algum erro aqui?"
 - **Pesquisar na internet** — "pesquise sobre..."
 - **Resolver problemas** — "nao consigo instalar isso", "apareceu um erro"
+
+**Como falar comigo:**
+- Segure a tecla **R** e fale o que precisar; solte quando terminar
+- Ou digite sua pergunta no campo abaixo
 
 **Dicas:**
 - Pergunte de forma natural, como se estivesse falando com uma pessoa
@@ -579,6 +648,29 @@ Vamos comecar! Pergunte o que precisar.
         self._shortcut.setEnabled(False)
         self._hotkey_enabled = False
 
+        # --- Push-to-talk (segure R para falar) ---
+        self._ptt_recording = False
+        self._recorder = AudioRecorder()
+        self._stt = AquilaSTT()
+        self.ptt_final_done.connect(self._on_final_transcript)
+        self._last_spoken = False
+        self._ptt_gen = 0
+        self._ptt_listener = HotkeyListener()
+        self._ptt_listener.pressed.connect(self._on_ptt_pressed)
+        self._ptt_listener.released.connect(self._on_ptt_released)
+        self._ptt_listener.start()
+        self._ptt_max_timer = QTimer(self)
+        self._ptt_max_timer.setSingleShot(True)
+        self._ptt_max_timer.setInterval(20000)
+        self._ptt_max_timer.timeout.connect(self._on_ptt_timeout)
+        if self._stt.is_ready():
+            log_event("INFO", "Reconhecimento de voz: Google Speech (sem modelo local).")
+        else:
+            log_event("ERROR",
+                      f"STT indisponivel: {self._stt._load_error}.\n"
+                      "Instale com: pip install SpeechRecognition sounddevice pynput")
+        log_event("INFO", f"Push-to-talk ativo. Segure a tecla [{PTT_HOTKEY.upper()}] para falar.")
+
     def _init_tray(self):
         self.tray_icon = QSystemTrayIcon(self)
         icon = QIcon.fromTheme("dialog-information")
@@ -641,6 +733,98 @@ Vamos comecar! Pergunte o que precisar.
         self._setup_autostart(checked)
         self.tray_autostart.setChecked(checked)
 
+    def _on_ptt_pressed(self):
+        if self._ptt_recording:
+            return
+        if self.input_field.hasFocus():
+            return  # usuario digitando; nao dispara gravacao
+        if self.voice.is_speaking:
+            self.voice.stop()  # interrompe a apresentacao de voz, se houver
+        self._ptt_gen += 1
+        self._ptt_recording = True
+        self._recorder.start()
+        self.character.set_listening()
+        self.update()  # assegura redraw do widget
+        self._ptt_max_timer.start()
+
+    def _on_ptt_released(self):
+        if not self._ptt_recording:
+            return
+        self._ptt_recording = False
+        self._ptt_max_timer.stop()
+        self._recorder.stop()
+        self.character.hide_listening()
+
+        if not self._recorder.has_audio():
+            return
+        if not self._stt.is_ready():
+            self.character.show_transient_message(
+                "Reconhecimento de voz indisponivel. Instale: "
+                "pip install SpeechRecognition sounddevice pynput"
+            )
+            return
+        gen = self._ptt_gen
+
+        def work():
+            text = ""
+            status = "ok"
+            audio = self._recorder.get_audio()
+            if len(audio) < self._recorder.sample_rate * 0.3 \
+                    or self._recorder.rms() < 0.005:
+                # Evita gastar uma requisicao do Google com silencio.
+                self.ptt_final_done.emit("", gen, "silence")
+                return
+            try:
+                text = self._stt.transcribe(audio)
+            except UnknownValueError:
+                status = "unknown"  # Google nao entendeu o audio
+            except RequestError as e:
+                log_event("ERROR", f"Google STT: {e}")
+                status = "request"  # rede/quota indisponivel
+            except Exception as e:
+                log_event("ERROR", f"Falha na transcricao: {e}")
+                status = "error"
+            self.ptt_final_done.emit(text, gen, status)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_ptt_timeout(self):
+        log_event("WARNING", "Gravacao interrompida (tempo maximo atingido).")
+        self._on_ptt_released()
+
+    def _on_final_transcript(self, text, gen, status):
+        if gen != self._ptt_gen:
+            return  # resultado de uma gravacao antiga; ignora
+        if status == "ok" and text:
+            self._submit_text(text)
+            return
+        if status == "request":
+            self.character.show_transient_message(
+                "Nao consegui falar com o Google. Verifique sua internet e tente de novo."
+            )
+            return
+        if status == "error":
+            self.character.show_transient_message(
+                "Erro ao transcrever o audio. Tente de novo."
+            )
+            return
+        if status == "silence":
+            self.character.show_transient_message(
+                "Nao ouvi sua voz. Verifique o microfone."
+            )
+            return
+        dur = self._recorder.duration()
+        rms = self._recorder.rms()
+        log_event("WARNING", f"Sem transcricao ({dur:.1f}s de audio, RMS {rms:.4f}).")
+        if rms < 0.005 or dur < 0.3:
+            self.character.show_transient_message(
+                "Nao ouvi sua voz. Verifique o microfone."
+            )
+        else:
+            self.character.show_transient_message(
+                "Nao entendi o que voce falou. Tente de novo."
+            )
+
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
             self._toggle_visibility()
@@ -673,6 +857,12 @@ Vamos comecar! Pergunte o que precisar.
         try:
             self.tray_icon.hide()
         except:
+            pass
+        try:
+            if self._ptt_recording:
+                self._recorder.stop()
+            self._ptt_listener.shutdown()
+        except Exception:
             pass
         self.character.close()
         QApplication.quit()
