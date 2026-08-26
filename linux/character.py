@@ -23,10 +23,9 @@ class CharacterWidget(QWidget):
     """Personagem da Aquila.
 
     A janela tem TAMANHO FIXO (SUB_WIDTH x full_height) em qualquer estado:
-    a personagem fica parada em um dos 4 quadrantes da tela e a legenda
-    aparece em um espaco reservado ACIMA dela (quadrantes de baixo) ou
-    ABAIXO dela (quadrantes de cima) - sem redimensionar nem deslocar a
-    personagem quando as legendas aparecem.
+    a personagem pode ser arrastada para qualquer lugar da tela e a legenda
+    aparece em um espaco reservado ACIMA dela ou ABAIXO dela, dependendo da
+    posicao vertical da personagem na tela.
     """
 
     # Nomes dos 4 quadrantes (ordem: inferior-esquerdo, inferior-direito,
@@ -52,9 +51,10 @@ class CharacterWidget(QWidget):
             Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        # A area invisivel da janela (onde a legenda fica) nao bloqueia
-        # cliques nos programas que estao por baixo dela.
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+        # Estado de arrasto (drag livre)
+        self._dragging = False
+        self._drag_start = None
 
         self.idle_frames = self._load_folder("IDLE-Aquila")
         self.speak_frames = self._load_folder("SPEAK-Aquila")
@@ -63,7 +63,10 @@ class CharacterWidget(QWidget):
 
         # Tamanho FIXO: nunca muda, entao a personagem nunca sobe/desce.
         self.resize(SUB_WIDTH, self._full_height)
-        self._position_quadrant()
+        self.setMouseTracking(True)
+        # Restaura posicao salva ou usa quadrant como padrao
+        if not self._load_position():
+            self._position_quadrant()
 
         self.subtitle_label = QLabel(self)
         self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -79,9 +82,7 @@ class CharacterWidget(QWidget):
                 white-space: pre-wrap;
             }
         """)
-        self.subtitle_label.setFixedWidth(SUB_WIDTH)
-        # Nunca deixa a legenda cobrir a personagem (espaco reservado).
-        self.subtitle_label.setMaximumHeight(self._full_height - self._size - 12)
+        # Largura e altura dinamicas: ajustadas pelo _reposition_label
         self.subtitle_label.hide()
 
         self.timer = QTimer(self)
@@ -128,13 +129,132 @@ class CharacterWidget(QWidget):
         except Exception:
             pass
 
+    def _load_position(self):
+        """Restaura posicao salva (x, y). Retorna True se encontrou."""
+        try:
+            with open(SETTINGS_PATH) as f:
+                data = json.load(f)
+            x = data.get("character_x")
+            y = data.get("character_y")
+            if x is not None and y is not None:
+                x, y = self._clamp_to_screen((int(x), int(y)))
+                self.move(x, y)
+                self._update_char_at_top()
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _save_position(self):
+        """Salva posicao atual (x, y) no settings.json."""
+        try:
+            os.makedirs(SETTINGS_DIR, exist_ok=True)
+            data = {}
+            try:
+                with open(SETTINGS_PATH) as f:
+                    data = json.load(f)
+            except Exception:
+                pass
+            data["character_x"] = self.x()
+            data["character_y"] = self.y()
+            with open(SETTINGS_PATH, "w") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
+
+    def _update_char_at_top(self):
+        """Atualiza _char_at_top baseado na posicao y real na tela."""
+        screen = QApplication.primaryScreen().availableGeometry()
+        center_y = self.y() + self.height() // 2
+        self._char_at_top = center_y < screen.height() // 2
+
+    # ---- Arrasto (drag livre) -------------------------------------------
+
+    def _clamp_to_screen(self, pos):
+        """Garante que personagem e legenda fiquem visiveis na tela.
+        
+        Calcula os limites baseado na posicao real da personagem e da legenda:
+        - Personagem sempre visivel
+        - Legenda sempre visivel (acima ou abaixo da personagem)
+        - Bordas laterais mais apertadas (personagem nao sai da tela)
+        """
+        screen = QApplication.primaryScreen().availableGeometry()
+        sx, sy = screen.x(), screen.y()
+        sw, sh = screen.width(), screen.height()
+        x, y = pos.x(), pos.y()
+        
+        # Largura da legenda estimada (max 400px, centralizada no widget)
+        sub_w = min(400, self.width())
+        
+        # Altura da legenda estimada (ate ~80px)
+        sub_h = 80
+        
+        # Posicao do sprite da personagem dentro do widget
+        # char_y_no_widget: 0 se char_at_top, 100 se char embaixo
+        char_y_in_widget = 0 if self._char_at_top else (self._full_height - self._size)
+        
+        # Posicao da legenda dentro do widget
+        if self._char_at_top:
+            # Legenda abaixo da personagem
+            sub_y_in_widget = self._size + 12
+        else:
+            # Legenda acima da personagem
+            sub_y_in_widget = 12
+        
+        # --- Limites verticais ---
+        # Borda superior: legenda (se acima) ou personagem nao pode sair
+        top_limit = sy - sub_y_in_widget
+        # Borda inferior: personagem ou legenda (se abaixo) nao pode sair
+        bottom_limit = sy + sh - (char_y_in_widget + self._size)
+        if self._char_at_top:
+            # Legenda embaixo: precisa caber ate sub_y + sub_h
+            bottom_limit = sy + sh - (sub_y_in_widget + sub_h)
+        
+        y = max(top_limit, min(y, bottom_limit))
+        
+        # --- Limites horizontais ---
+        # Margem pequena para a legenda nao sair lateralmente
+        left_margin = max(0, (self.width() - sub_w) // 2)
+        right_margin = max(0, (self.width() - sub_w) // 2)
+        x = max(sx - left_margin, min(x, sx + sw - self.width() + right_margin))
+        
+        return int(x), int(y)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._drag_start = event.globalPosition().toPoint() - self.pos()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._dragging and self._drag_start is not None:
+            new_pos = event.globalPosition().toPoint() - self._drag_start
+            x, y = self._clamp_to_screen(new_pos)
+            self.move(x, y)
+            self._update_char_at_top()
+            self._reposition_label()
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            self._drag_start = None
+            # Snap de volta para dentro da tela se necessario
+            x, y = self._clamp_to_screen(self.pos())
+            self.move(x, y)
+            self._save_position()
+            event.accept()
+
     def set_quadrant(self, n):
         """Move a personagem para um dos 4 quadrantes (0 a 3)."""
         self.quadrant = n % 4
         self._char_at_top = self.quadrant >= 2
         self._position_quadrant()
+        # Clamp para garantir que ficou dentro da tela
+        x, y = self._clamp_to_screen(self.pos())
+        self.move(x, y)
         self._reposition_label()
-        self._save_quadrant()
+        self._save_position()
 
     def next_quadrant(self):
         """Cicla para o proximo quadrante. Retorna o novo indice."""
@@ -412,16 +532,33 @@ class CharacterWidget(QWidget):
             self._reposition_label()
 
     def _reposition_label(self):
-        """Posiciona a legenda no slot fixo da janela:
-        abaixo da personagem (quadrantes de cima) ou acima (quadrantes de baixo)."""
+        """Posiciona a legenda de forma inteligente:
+        - Largura se adapta ao conteudo (200-400px)
+        - Posicao acima ou abaixo baseada na posicao da personagem na tela
+        - Janela com tamanho fixo, legenda sempre visivel dentro dela"""
+        # Largura adaptativa: ajusta ao conteudo
         self.subtitle_label.adjustSize()
-        lw = self.subtitle_label.width()
-        cx = (SUB_WIDTH - lw) // 2
+        lw = min(max(self.subtitle_label.width(), 200), 400)
+        self.subtitle_label.setFixedWidth(lw)
+
+        # Calcula posicao baseado na posicao real da personagem na tela
+        screen = QApplication.primaryScreen().availableGeometry()
+        char_center_y = self.y() + self.height() // 2
+        char_at_top_half = char_center_y < screen.height() // 2
+
+        # Altura da legenda apos ajuste
+        self.subtitle_label.adjustSize()
         lh = self.subtitle_label.height()
-        if self._char_at_top:
+
+        # Personagem na metade superior -> legenda embaixo
+        # Personagem na metade inferior -> legenda em cima
+        if char_at_top_half:
             cy = self._size + 12
         else:
             cy = 12
+
+        # Centraliza horizontalmente na janela
+        cx = (self.width() - lw) // 2
         self.subtitle_label.move(max(0, cx), max(0, cy))
 
     def _next_frame(self):
@@ -444,7 +581,6 @@ class CharacterWidget(QWidget):
         if self._char_at_top:
             y = 0
         else:
-            # Quadrantes de baixo: personagem apoiada na borda inferior,
-            # legenda no espaco acima dela.
+            # Personagem apoiada na borda inferior da janela
             y = self.height() - scaled.height()
         painter.drawPixmap(x, y, scaled)

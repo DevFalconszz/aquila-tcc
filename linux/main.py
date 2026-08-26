@@ -114,16 +114,19 @@ from brain import AquilaBrain
 from character import CharacterWidget
 from stt import AquilaSTT, AudioRecorder, UnknownValueError, RequestError
 
-PTT_HOTKEY = "r"
+PTT_HOTKEY = "f4"
+# Tecla que alterna modo chat (visivel) / modo so fala (so personagem).
+CHAT_TOGGLE_HOTKEY = "f3"
 # Tecla que move a personagem entre os 4 quadrantes da tela.
 MOVE_HOTKEY = "f9"
 
 WELCOME_TEXT = (
     "Olá! Eu sou a Áquila, sua assistente virtual para o computador. "
     "Estou aqui para ajudar você a resolver problemas e aprender a usar o sistema. "
-    "É muito fácil conversar comigo! Para falar, segure a tecla R do teclado, "
+    "É muito fácil conversar comigo! Para falar, segure a tecla F4 do teclado, "
     "fale o que você precisar e solte a tecla quando terminar, e eu vou responder. "
     "Se preferir escrever, é só digitar aqui embaixo e apertar Enter. "
+    "Para esconder ou mostrar esta janela de chat, use a tecla F3. "
     "E para me mover pela tela, é só apertar a tecla F9. "
     "Vamos começar! O que você gostaria de saber?"
 )
@@ -139,6 +142,7 @@ class HotkeyListener(QThread):
     pressed = pyqtSignal()
     released = pyqtSignal()
     move_pressed = pyqtSignal()
+    chat_toggle_pressed = pyqtSignal()
 
     # Tempo minimo entre um KeyRelease e o proximo KeyPress para ser
     # considerado release REAL. O auto-repeat do X11 gera pares
@@ -152,15 +156,18 @@ class HotkeyListener(QThread):
     # (indisponivel no python-xlib desta maquina).
     _RELEASE_DEBOUNCE = 0.06
 
-    def __init__(self, key=PTT_HOTKEY, move_key=MOVE_HOTKEY):
+    def __init__(self, key=PTT_HOTKEY, move_key=MOVE_HOTKEY,
+                 chat_toggle_key=CHAT_TOGGLE_HOTKEY):
         super().__init__()
         self.key = key
         self.move_key = move_key
+        self.chat_toggle_key = chat_toggle_key
         self._stop = False
         self._key_down = False
         self._keycode = 0
         self._move_down = False
         self._move_keycode = 0
+        self._chat_toggle_keycode = 0
 
     # Combinacoes de modificadores para o grab da tecla PTT (0, Shift, Lock,
     # Control, Mod1..Mod5). Sem AnyModifier, que conflita com facilidade
@@ -173,7 +180,8 @@ class HotkeyListener(QThread):
         try:
             from Xlib.protocol import request
             root = d.screen().root
-            for kc in ({self._keycode, self._move_keycode} - {0}):
+            for kc in ({self._keycode, self._move_keycode,
+                        self._chat_toggle_keycode} - {0}):
                 for m in self._GRAB_MODS:
                     request.UngrabKey(
                         display=d.display, grab_window=root.id,
@@ -210,6 +218,11 @@ class HotkeyListener(QThread):
                 move_keycode = d.keysym_to_keycode(
                     XK.string_to_keysym(self.move_key.upper())
                 )
+            chat_toggle_keycode = 0
+            if self.chat_toggle_key:
+                chat_toggle_keycode = d.keysym_to_keycode(
+                    XK.string_to_keysym(self.chat_toggle_key.upper())
+                )
             # Grab passivo: os eventos das teclas nao chegam ao app/terminal
             # focado, eliminando os caracteres estranhos. Se um grab falhar,
             # a deteccao continua funcionando via event mask da root.
@@ -226,12 +239,20 @@ class HotkeyListener(QThread):
                         pointer_mode=X.GrabModeAsync,
                         keyboard_mode=X.GrabModeAsync,
                     )
+                if chat_toggle_keycode:
+                    request.GrabKey(
+                        display=d.display, grab_window=root.id, owner_events=0,
+                        modifiers=m, key=chat_toggle_keycode,
+                        pointer_mode=X.GrabModeAsync,
+                        keyboard_mode=X.GrabModeAsync,
+                    )
             root.change_attributes(
                 event_mask=X.KeyPressMask | X.KeyReleaseMask
             )
             d.sync()
             self._keycode = keycode
             self._move_keycode = move_keycode
+            self._chat_toggle_keycode = chat_toggle_keycode
             log_event("INFO",
                       f"Tecla {self.key.upper()} reservada para push-to-talk "
                       "(listener X11 ativo).")
@@ -239,6 +260,10 @@ class HotkeyListener(QThread):
                 log_event("INFO",
                           f"Tecla {self.move_key.upper()} move a personagem "
                           "entre os 4 quadrantes da tela.")
+            if chat_toggle_keycode:
+                log_event("INFO",
+                          f"Tecla {self.chat_toggle_key.upper()} alterna "
+                          "modo chat / modo so fala.")
             pending_release = 0.0
             pending_move = 0.0
             while not self._stop:
@@ -265,6 +290,9 @@ class HotkeyListener(QThread):
                           and event.detail == move_keycode):
                         if self._move_down and not pending_move:
                             pending_move = now
+                    elif (chat_toggle_keycode and event.type == X.KeyPress
+                          and event.detail == chat_toggle_keycode):
+                        self.chat_toggle_pressed.emit()
                 # So emite o release depois de garantir que nao ha outro
                 # KeyPress em seguida (fim do auto-repeat / soltura real).
                 if (pending_release
@@ -311,6 +339,9 @@ class HotkeyListener(QThread):
                     if not self._move_down:
                         self._move_down = True
                         self.move_pressed.emit()
+                elif (self.chat_toggle_key
+                      and target_key(k, self.chat_toggle_key)):
+                    self.chat_toggle_pressed.emit()
 
             def on_release(k):
                 if target_key(k, self.key):
@@ -831,6 +862,7 @@ X-GNOME-Autostart-enabled=true
         self.character.show()
         self._sync_quadrant_menu()
         self._text_only_mode = False
+        self._chat_visible = True
         self._action_log = ActionLog()
 
         self.setMouseTracking(True)
@@ -854,6 +886,7 @@ X-GNOME-Autostart-enabled=true
         self._ptt_listener.pressed.connect(self._on_ptt_pressed)
         self._ptt_listener.released.connect(self._on_ptt_released)
         self._ptt_listener.move_pressed.connect(self._cycle_quadrant)
+        self._ptt_listener.chat_toggle_pressed.connect(self._toggle_chat_mode)
         self._ptt_listener.start()
         self._ptt_max_timer = QTimer(self)
         self._ptt_max_timer.setSingleShot(True)
@@ -1005,6 +1038,12 @@ X-GNOME-Autostart-enabled=true
         self.tray_text_only.triggered.connect(self._toggle_text_only)
         tray_menu.addAction(self.tray_text_only)
 
+        self.tray_chat_mode = QAction("Modo chat (F3)", self)
+        self.tray_chat_mode.setCheckable(True)
+        self.tray_chat_mode.setChecked(True)
+        self.tray_chat_mode.triggered.connect(self._toggle_chat_mode)
+        tray_menu.addAction(self.tray_chat_mode)
+
         self.tray_autostart = QAction("Iniciar com o sistema", self)
         self.tray_autostart.setCheckable(True)
         exists = os.path.exists(os.path.expanduser("~/.config/autostart/aquila.desktop"))
@@ -1053,6 +1092,24 @@ X-GNOME-Autostart-enabled=true
             self._text_only_mode = not self._text_only_mode
         self.tray_text_only.setChecked(self._text_only_mode)
         log_event("INFO", f"Modo texto: {'ativado' if self._text_only_mode else 'desativado'}")
+
+    def _toggle_chat_mode(self):
+        """Alterna entre modo chat (janela visivel) e modo so fala (so personagem)."""
+        self._chat_visible = not self._chat_visible
+        if self._chat_visible:
+            self.chat_container.show()
+            self.input_field.show()
+            self.input_field.setFocus()
+            self.show()
+            self.raise_()
+            log_event("INFO", "Modo chat ativado (janela visivel).")
+        else:
+            self.chat_container.hide()
+            self.input_field.hide()
+            self.hide()
+            log_event("INFO", "Modo so fala ativado (chat escondido).")
+        if hasattr(self, 'tray_chat_mode'):
+            self.tray_chat_mode.setChecked(self._chat_visible)
 
     def _toggle_autostart(self, checked):
         self._setup_autostart(checked)
