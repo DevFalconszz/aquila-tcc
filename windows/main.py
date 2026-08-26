@@ -111,7 +111,18 @@ from brain import AquilaBrain
 from character import CharacterWidget
 from stt import AquilaSTT, AudioRecorder, UnknownValueError, RequestError
 
-PTT_HOTKEY = "r"
+PTT_HOTKEY = "f4"
+CHAT_TOGGLE_HOTKEY = "f3"
+
+WELCOME_TEXT = (
+    "Olá! Eu sou a Áquila, sua assistente virtual para o computador. "
+    "Estou aqui para ajudar você a resolver problemas e aprender a usar o sistema. "
+    "É muito fácil conversar comigo! Para falar, segure a tecla F4 do teclado, "
+    "fale o que você precisar e solte a tecla quando terminar, e eu vou responder. "
+    "Se preferir escrever, é só digitar aqui embaixo e apertar Enter. "
+    "Para esconder ou mostrar esta janela de chat, use a tecla F3. "
+    "Vamos começar! O que você gostaria de saber?"
+)
 
 class HotkeyListener(QThread):
     """Thread que escuta a tecla global de push-to-talk (via pynput).
@@ -121,12 +132,14 @@ class HotkeyListener(QThread):
     """
     pressed = pyqtSignal()
     released = pyqtSignal()
+    chat_toggle_pressed = pyqtSignal()
 
     _RELEASE_DEBOUNCE = 0.06
 
-    def __init__(self, key=PTT_HOTKEY):
+    def __init__(self, key=PTT_HOTKEY, chat_toggle_key=CHAT_TOGGLE_HOTKEY):
         super().__init__()
         self.key = key
+        self.chat_toggle_key = chat_toggle_key
         self._stop = False
         self._key_down = False
         self._pending_release = 0.0
@@ -152,12 +165,21 @@ class HotkeyListener(QThread):
                 if not self._key_down:
                     self._key_down = True
                     self.pressed.emit()
+            elif self.chat_toggle_key and target_key(k, self.chat_toggle_key):
+                self.chat_toggle_pressed.emit()
 
         def on_release(k):
             if target_key(k, self.key):
                 if self._key_down and not self._pending_release:
                     self._pending_release = time.time()
 
+        log_event("INFO",
+                  f"Tecla {self.key.upper()} reservada para push-to-talk "
+                  "(listener pynput ativo).")
+        if self.chat_toggle_key:
+            log_event("INFO",
+                      f"Tecla {self.chat_toggle_key.upper()} alterna "
+                      "modo chat / modo so fala.")
         with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
             while not self._stop:
                 if (self._pending_release
@@ -458,10 +480,11 @@ Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computa
 - **Resolver problemas** — "nao consigo instalar isso", "apareceu um erro"
 
 **Como falar comigo:**
-- Segure a tecla **R** e fale o que precisar; solte quando terminar
+- Segure a tecla **F4** e fale o que precisar; solte quando terminar
 - Ou digite sua pergunta no campo abaixo
 
 **Dicas:**
+- Use **F3** para esconder ou mostrar esta janela de chat
 - Pergunte de forma natural, como se estivesse falando com uma pessoa
 - Se quiser uma explicacao mais detalhada, peca: "me explique detalhadamente"
 - Se algo nao ficou claro, diga: "nao entendi, pode explicar de novo?"
@@ -635,6 +658,7 @@ Vamos comecar! Pergunte o que precisar.
         self.character = CharacterWidget()
         self.character.show()
         self._text_only_mode = False
+        self._chat_visible = True
         self._action_log = ActionLog()
 
         self.setMouseTracking(True)
@@ -658,6 +682,7 @@ Vamos comecar! Pergunte o que precisar.
         self._ptt_listener = HotkeyListener()
         self._ptt_listener.pressed.connect(self._on_ptt_pressed)
         self._ptt_listener.released.connect(self._on_ptt_released)
+        self._ptt_listener.chat_toggle_pressed.connect(self._toggle_chat_mode)
         self._ptt_listener.start()
         self._ptt_max_timer = QTimer(self)
         self._ptt_max_timer.setSingleShot(True)
@@ -690,6 +715,12 @@ Vamos comecar! Pergunte o que precisar.
         self.tray_text_only.setCheckable(True)
         self.tray_text_only.triggered.connect(self._toggle_text_only)
         tray_menu.addAction(self.tray_text_only)
+
+        self.tray_chat_mode = QAction("Modo chat (F3)", self)
+        self.tray_chat_mode.setCheckable(True)
+        self.tray_chat_mode.setChecked(True)
+        self.tray_chat_mode.triggered.connect(self._toggle_chat_mode)
+        tray_menu.addAction(self.tray_chat_mode)
 
         self.tray_autostart = QAction("Iniciar com o sistema", self)
         self.tray_autostart.setCheckable(True)
@@ -728,6 +759,24 @@ Vamos comecar! Pergunte o que precisar.
             self._text_only_mode = not self._text_only_mode
         self.tray_text_only.setChecked(self._text_only_mode)
         log_event("INFO", f"Modo texto: {'ativado' if self._text_only_mode else 'desativado'}")
+
+    def _toggle_chat_mode(self):
+        """Alterna entre modo chat (janela visivel) e modo so fala (so personagem)."""
+        self._chat_visible = not self._chat_visible
+        if self._chat_visible:
+            self.chat_container.show()
+            self.input_field.show()
+            self.input_field.setFocus()
+            self.show()
+            self.raise_()
+            log_event("INFO", "Modo chat ativado (janela visivel).")
+        else:
+            self.chat_container.hide()
+            self.input_field.hide()
+            self.hide()
+            log_event("INFO", "Modo so fala ativado (chat escondido).")
+        if hasattr(self, 'tray_chat_mode'):
+            self.tray_chat_mode.setChecked(self._chat_visible)
 
     def _toggle_autostart(self, checked):
         self._setup_autostart(checked)
@@ -796,7 +845,7 @@ Vamos comecar! Pergunte o que precisar.
         if gen != self._ptt_gen:
             return  # resultado de uma gravacao antiga; ignora
         if status == "ok" and text:
-            self._submit_text(text)
+            self._submit_text(text, spoken=True)
             return
         if status == "request":
             self.character.show_transient_message(
@@ -934,6 +983,11 @@ Vamos comecar! Pergunte o que precisar.
     def send_message(self):
         text = self.input_field.text().strip()
         if text:
+            self.input_field.clear()
+            self._submit_text(text, spoken=False)
+
+    def _submit_text(self, text, spoken=False):
+        if text:
             user_msg = f"""
             <div style="margin-bottom: 10px;">
                 <b style="color: #00d4ff;">👤 Você:</b>
@@ -942,7 +996,6 @@ Vamos comecar! Pergunte o que precisar.
             """
             self.chat_display.append(user_msg)
 
-            self.input_field.clear()
             self.input_field.setEnabled(False)
 
             # Adiciona animação de status
@@ -958,9 +1011,6 @@ Vamos comecar! Pergunte o que precisar.
                 # Usar invokeMethod para criar a notificação na thread principal da UI
                 QMetaObject.invokeMethod(self, "_show_notification", 
                                         Qt.ConnectionType.QueuedConnection,
-                                        # Passamos a imagem como argumento através de uma lambda ou método auxiliar
-                                        # Mas como QMetaObject.invokeMethod com argumentos é complexo em Python,
-                                        # vamos apenas salvar a imagem e chamar o método
                                         )
                 self._last_img = img # Salva para o método acessar
                 
@@ -970,6 +1020,10 @@ Vamos comecar! Pergunte o que precisar.
                 img.save(buffered, format="JPEG", quality=85)
                 return base64.b64encode(buffered.getvalue()).decode('utf-8')
 
+            if self.voice.is_speaking:
+                self.voice.stop()
+
+            self._last_spoken = spoken
             self.worker = AquilaWorker(self.brain, self.vision, self.voice, text)
             # Atualizar a chamada no worker para suportar o flash
             self.worker.run = lambda: self.worker_run_override(self.worker, capture_with_preview)
@@ -1014,7 +1068,8 @@ Vamos comecar! Pergunte o que precisar.
         response = worker.brain.ask(
             worker.question,
             screen_context=screen_text,
-            vision_callback=flash_callback if needs_vision else None
+            vision_callback=flash_callback if needs_vision else None,
+            spoken=self._last_spoken
         )
 
         if not worker._is_running: return
