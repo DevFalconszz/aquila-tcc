@@ -22,12 +22,28 @@ except ImportError:
 
 def _find_opencode():
     import shutil
-    exe = shutil.which("opencode")
-    if exe:
-        return exe
+    # Prefere o binario .exe REAL ao .CMD/.cmd (wrapper de lote do npm).
+    # O .CMD trunca/corrompe prompts longos ao passar pelo cmd.exe, fazendo o
+    # opencode cair no agente padrao por nao receber a pergunta completa.
+    npm_dir = os.path.join(os.environ.get("APPDATA", ""), "npm")
+    exe_candidates = [
+        os.path.join(npm_dir, "node_modules", "opencode-ai", "bin", "opencode.exe"),
+    ]
+    for c in exe_candidates:
+        if os.path.isfile(c):
+            return c
+    found = shutil.which("opencode")
+    if found:
+        # se resolveu para um .cmd, tenta achar o .exe real
+        if found.lower().endswith((".cmd", ".bat")):
+            base = os.path.dirname(found)
+            alt = os.path.join(base, "node_modules", "opencode-ai", "bin", "opencode.exe")
+            if os.path.isfile(alt):
+                return alt
+        return found
     for candidate in [
-        os.path.join(os.environ.get("APPDATA", ""), "npm", "opencode.cmd"),
-        os.path.join(os.environ.get("APPDATA", ""), "npm", "opencode"),
+        os.path.join(npm_dir, "opencode.cmd"),
+        os.path.join(npm_dir, "opencode"),
         "opencode.cmd",
     ]:
         if os.path.isfile(candidate):
@@ -38,6 +54,11 @@ _OPENCODE_CMD = _find_opencode()
 
 DOCS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "windows_docs_cleaned")
 CHROMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "chroma_db")
+
+# Diretorio raiz do projeto: onde estao opencode.jsonc e .opencode/agents/.
+# O opencode precisa rodar AQUI para carregar o agente "aquila"; caso contrario
+# cai no agente padrao (coding) e alucina/le arquivos do sistema.
+PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 def _detect_windows_version():
     try:
@@ -152,7 +173,7 @@ class AquilaBrain:
             return f"Erro: {result.stderr.strip()}"
         return result.stdout.strip() or "A Aquila nao conseguiu processar sua pergunta."
 
-    def ask(self, question, screen_context="", vision_callback=None):
+    def ask(self, question, screen_context="", vision_callback=None, spoken=False):
         version = _detect_windows_version()
         context = ""
         active_window = self.get_active_window_context()
@@ -163,6 +184,13 @@ class AquilaBrain:
                 context = "\n".join([d.page_content for d in docs])
             except Exception:
                 pass
+
+        if spoken:
+            question_label = f"""[Texto FALADO pelo usuario]
+O usuario falou a seguinte mensagem em voz alta (em vez de digitar). Pode haver erros de transcricao, gírias, sotaque ou palavras nem captadas corretamente. Interprete a intencao real da pessoa e responda de forma didatica e paciente.
+Fala do usuario: {question}"""
+        else:
+            question_label = f"Pergunta do Usuario:\n{question}"
 
         image_path = None
         visual_description = ""
@@ -201,12 +229,12 @@ class AquilaBrain:
 [Descricao Visual (BLIP)]
 {visual_description}
 
-Pergunta do Usuario:
-{question}"""
+{question_label}"""
 
         cmd = [
             _OPENCODE_CMD, "run", full_prompt,
-            "--agent", "aquila-windows",
+            "--agent", "aquila",
+            "--model", "omniroute/auto/chat",
             "--format", "json",
             "--dangerously-skip-permissions"
         ]
@@ -220,8 +248,11 @@ Pergunta do Usuario:
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=None,
-                env=cmd_env
+                env=cmd_env,
+                cwd=PROJECT_DIR
             )
             response = self._parse_opencode_response(result)
         except subprocess.TimeoutExpired:

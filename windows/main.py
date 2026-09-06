@@ -124,6 +124,18 @@ WELCOME_TEXT = (
     "Vamos começar! O que você gostaria de saber?"
 )
 
+INTRO_SPEECH = (
+    "Olá! Eu sou a Áquila, sua assistente inteligente para o computador! "
+    "Posso abrir programas, diagnosticar o sistema, explicar conceitos, "
+    "ler a tela, pesquisar na internet e resolver problemas. "
+    "Para falar comigo, segure a tecla F4 e fale o que precisar, "
+    "ou digite sua pergunta aqui embaixo. Vamos começar!"
+)
+
+INTRO_CACHE_PATH = os.path.join(
+    os.path.expanduser("~/.aquila_data"), "intro.mp3"
+)
+
 class HotkeyListener(QThread):
     """Thread que escuta a tecla global de push-to-talk (via pynput).
 
@@ -392,6 +404,8 @@ class AquilaChat(QMainWindow):
     # ptt_final_done: (texto, geracao, status) onde status e
     # 'ok' | 'unknown' | 'request' | 'error' para mensagens amigaveis.
     ptt_final_done = pyqtSignal(str, int, str)
+    welcome_speech_started = pyqtSignal(list, str)
+    welcome_finished = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -399,6 +413,8 @@ class AquilaChat(QMainWindow):
         log_event("INFO", "Inicializando módulos de hardware e software...")
         self.init_modules()
         self.initUI()
+        self.welcome_speech_started.connect(self._on_welcome_speech_started)
+        self.welcome_finished.connect(self._on_welcome_finished)
         self._show_onboarding()
         QTimer.singleShot(2000, self._check_updates)
         log_event("SUCCESS", "Áquila IA está pronta e aguardando comandos.")
@@ -464,8 +480,7 @@ X-GNOME-Autostart-enabled=true
 
     def _show_onboarding(self):
         flag = os.path.expanduser("~/.aquila_onboarding_done")
-        if os.path.exists(flag):
-            return
+        first_time = not os.path.exists(flag)
         welcome = """**Bem-vindo(a) a Aquila!**
 
 Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computador.
@@ -491,14 +506,46 @@ Ola! Eu sou a **Aquila**, sua assistente inteligente para o dia a dia no computa
 
 Vamos comecar! Pergunte o que precisar.
 """
-        html = markdown.markdown(welcome, extensions=['extra'])
-        styled = f"""<div style="margin-bottom: 15px;"><b style="color: #0078d4;">🦅 Áquila:</b><div style="margin-top: 4px;">{html}</div></div>"""
-        self.chat_display.append(styled)
-        try:
-            with open(flag, "w") as f:
-                f.write("done")
-        except:
-            pass
+        if first_time:
+            html = markdown.markdown(welcome, extensions=['extra'])
+            styled = f"""<div style="margin-bottom: 15px;"><b style="color: #0078d4;">🦅 Áquila:</b><div style="margin-top: 4px;">{html}</div></div>"""
+            self.chat_display.append(styled)
+            try:
+                with open(flag, "w") as f:
+                    f.write("done")
+            except:
+                pass
+
+        if not self._text_only_mode and hasattr(self, 'voice'):
+            subtitle = AquilaVoice.clean_text(INTRO_SPEECH)
+
+            def on_play(word_timings):
+                self.welcome_speech_started.emit(word_timings, subtitle)
+
+            def run_intro():
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                try:
+                    loop.run_until_complete(
+                        self.voice.speak(INTRO_SPEECH, on_start=on_play, cache_path=INTRO_CACHE_PATH)
+                    )
+                except Exception as e:
+                    log_event("ERROR", f"Erro na apresentacao por voz: {e}")
+                finally:
+                    self.welcome_finished.emit()
+                    loop.close()
+            threading.Thread(target=run_intro, daemon=True).start()
+
+    def _on_welcome_speech_started(self, timings, subtitle):
+        if self._ptt_recording:
+            self.voice.stop()
+            return
+        self.character.set_speaking()
+        self.character.show_subtitles(timings, subtitle)
+
+    def _on_welcome_finished(self):
+        if not self._ptt_recording:
+            self.character.set_idle()
 
     def initUI(self):
         self.setWindowFlags(
@@ -819,7 +866,7 @@ Vamos comecar! Pergunte o que precisar.
             status = "ok"
             audio = self._recorder.get_audio()
             if len(audio) < self._recorder.sample_rate * 0.3 \
-                    or self._recorder.rms() < 0.005:
+                    or self._recorder.rms() < self._stt.MIN_RMS:
                 # Evita gastar uma requisicao do Google com silencio.
                 self.ptt_final_done.emit("", gen, "silence")
                 return
@@ -865,9 +912,10 @@ Vamos comecar! Pergunte o que precisar.
         dur = self._recorder.duration()
         rms = self._recorder.rms()
         log_event("WARNING", f"Sem transcricao ({dur:.1f}s de audio, RMS {rms:.4f}).")
-        if rms < 0.005 or dur < 0.3:
+        if rms < self._stt.MIN_RMS or dur < 0.3:
             self.character.show_transient_message(
-                "Nao ouvi sua voz. Verifique o microfone."
+                "Nao ouvi sua voz. Verifique o microfone "
+                "(nivel e mute em Configuracoes > Sistema > Som)."
             )
         else:
             self.character.show_transient_message(

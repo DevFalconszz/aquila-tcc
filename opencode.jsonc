@@ -11,6 +11,7 @@
   "agent": {
     "aquila": {
       "mode": "primary",
+      "model": "omniroute/auto/chat",
       "prompt": "{file:.opencode/agents/aquila.md}",
       "permission": {
         "bash": "allow",

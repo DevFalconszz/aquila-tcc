@@ -51,6 +51,25 @@ class AquilaSTT:
     def is_ready(self):
         return self._recognizer is not None
 
+    # Sinal minimo considerado "voz" (RMS). O app descarta abaixo disso.
+    # Microfones de headset costumam entregar sinal fraco (RMS ~0.005-0.01),
+    # entao o limiar e mantido baixo.
+    MIN_RMS = 0.0015
+
+    def _normalize(self, audio):
+        """Aplica ganho automatico para amplificar microfones com sinal fraco.
+
+        Muitos headset tem sinal com RMS ~0.005-0.01 (mais de 10x mais fraco
+        que um microfone normal). Escalar proporcionalmente ao pico garante que
+        o Google receba audio audivel sem distorcer silencio.
+        """
+        peak = float(np.max(np.abs(audio)))
+        if peak < 1e-6:
+            return audio
+        target = 0.8
+        gain = min(target / peak, 8.0)  # amplifica no maximo 8x
+        return audio * gain
+
     def transcribe(self, audio, language=None):
         """audio: np.ndarray float32 mono 16kHz. Retorna o texto transcrito.
 
@@ -62,8 +81,9 @@ class AquilaSTT:
         audio = np.asarray(audio, dtype=np.float32).flatten()
         if audio.size == 0:
             raise RuntimeError("Sem audio para transcrever.")
-        # float32 [-1,1] -> PCM 16-bit (formato esperado pelo Google)
-        pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
+        # Float32 [-1,1] -> PCM 16-bit (formato esperado pelo Google).
+        # O ganho automatico compensa microfones com sinal fraco.
+        pcm16 = (np.clip(self._normalize(audio), -1.0, 1.0) * 32767.0).astype(np.int16)
         data = sr.AudioData(pcm16.tobytes(), sample_rate=16000, sample_width=2)
         return self._recognizer.recognize_google(
             data, language=language or self.language

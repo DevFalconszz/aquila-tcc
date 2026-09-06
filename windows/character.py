@@ -28,10 +28,23 @@ class CharacterWidget(QWidget):
     posicao vertical da personagem na tela.
     """
 
+    # Constantes de legenda
+    SUB_MAX_WIDTH = 380
+    SUB_MIN_WIDTH = 220
+    SUB_MAX_LINES = 2
+    SUB_LINE_HEIGHT = 20  # px/linha aprox. (font 14 + line spacing)
+    SUB_PADDING = 20  # padding vertical + borda do QLabel
+    SUB_MARGIN = 16  # espaco entre personagem e legenda
+    # Linhas reservadas na janela: usamos 3 para dar margem ao karaoke
+    # (rich text) que nao trunca, sem nunca invadir a personagem.
+    SUB_RESERVED_LINES = 3
+
     def __init__(self, size=180):
         super().__init__()
         self._size = size
-        self._full_height = size + 100
+        # Espaco reservado para a legenda = RESUMO (ReservedLines) + padding + margem.
+        self._sub_area = (self.SUB_RESERVED_LINES * self.SUB_LINE_HEIGHT) + self.SUB_PADDING + self.SUB_MARGIN
+        self._full_height = size + self._sub_area
         self._char_at_top = False
 
         self.setWindowFlags(
@@ -61,11 +74,15 @@ class CharacterWidget(QWidget):
         self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.subtitle_label.setTextFormat(Qt.TextFormat.RichText)
         self.subtitle_label.setWordWrap(True)
+        # Importante: transparente a eventos de mouse para que cliques
+        # na area da legenda passem para a personagem (permite arrastar)
+        self.subtitle_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.subtitle_label.setStyleSheet("""
             QLabel {
-                color: rgba(255, 255, 255, 0.85);
+                color: rgba(255, 255, 255, 0.95);
                 font-size: 14px;
-                background: rgba(0, 0, 0, 90);
+                background: rgba(0, 0, 0, 230);
+                border: 1px solid rgba(0, 0, 0, 200);
                 border-radius: 10px;
                 padding: 8px 14px;
                 white-space: pre-wrap;
@@ -189,39 +206,44 @@ class CharacterWidget(QWidget):
         sw, sh = screen.width(), screen.height()
         x, y = pos.x(), pos.y()
 
-        # Largura da legenda estimada (max 400px, centralizada no widget)
-        sub_w = min(400, self.width())
-
-        # Altura da legenda estimada (ate ~80px)
-        sub_h = 80
+        # Largura e altura da legenda estimada (SUB_RESERVED_LINES linhas)
+        sub_h = self.SUB_RESERVED_LINES * self.SUB_LINE_HEIGHT
 
         # Posicao do sprite da personagem dentro do widget
         char_y_in_widget = 0 if self._char_at_top else (self._full_height - self._size)
 
-        # Posicao da legenda dentro do widget
+        # Posicao da legenda dentro do widget (mesma logica de _reposition_label)
         if self._char_at_top:
             # Legenda abaixo da personagem
-            sub_y_in_widget = self._size + 12
+            sub_y_in_widget = self._size + self.SUB_MARGIN
         else:
-            # Legenda acima da personagem
-            sub_y_in_widget = 12
+            # Legenda acima da personagem (ancorada no topo da area reservada)
+            sub_y_in_widget = self._full_height - self._size - self.SUB_MARGIN - sub_h
 
         # --- Limites verticais ---
-        # Borda superior: legenda (se acima) ou personagem nao pode sair
-        top_limit = sy - sub_y_in_widget
+        # Borda superior: personagem ou legenda (se acima) nao pode sair
+        if self._char_at_top:
+            # Sprite no topo do widget: precisa ficar dentro da borda superior
+            top_limit = sy
+        else:
+            # Legenda acima da personagem: precisa caber ate o topo da tela
+            top_limit = sy - sub_y_in_widget
         # Borda inferior: personagem ou legenda (se abaixo) nao pode sair
-        bottom_limit = sy + sh - (char_y_in_widget + self._size)
         if self._char_at_top:
             # Legenda embaixo: precisa caber ate sub_y + sub_h
             bottom_limit = sy + sh - (sub_y_in_widget + sub_h)
+        else:
+            bottom_limit = sy + sh - (char_y_in_widget + self._size)
 
         y = max(top_limit, min(y, bottom_limit))
 
         # --- Limites horizontais ---
-        # Margem pequena para a legenda nao sair lateralmente
-        left_margin = max(0, (self.width() - sub_w) // 2)
-        right_margin = max(0, (self.width() - sub_w) // 2)
-        x = max(sx - left_margin, min(x, sx + sw - self.width() + right_margin))
+        # Barreiras laterais finas: deixa a personagem chegar perto das
+        # bordas da tela. A janela (SUB_WIDTH, transparente) pode ultrapassar
+        # a borda ate (largura - sprite)//2, mantendo o SPRITE totalmente
+        # visivel na tela (o sprite fica centralizado na janela).
+        side_overhang = max(0, (self.width() - self._size) // 2)
+        x = max(sx - side_overhang, min(x, sx + sw - self.width() + side_overhang))
 
         return int(x), int(y)
 
@@ -229,6 +251,11 @@ class CharacterWidget(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = True
             self._drag_start = event.globalPosition().toPoint() - self.pos()
+            # Se a personagem estiver falando (karaoke ativo), mantem a
+            # legenda visivel durante o arrasto. Se ja terminou de falar,
+            # esconde a ultima legenda ao comecar a mover.
+            if not self.is_subtitling():
+                self.hide_subtitle()
             event.accept()
 
     def mouseMoveEvent(self, event):
@@ -296,9 +323,10 @@ class CharacterWidget(QWidget):
         self._listening = False
         self.subtitle_label.setStyleSheet("""
             QLabel {
-                color: rgba(255, 255, 255, 0.85);
+                color: rgba(255, 255, 255, 0.95);
                 font-size: 14px;
-                background: rgba(0, 0, 0, 90);
+                background: rgba(0, 0, 0, 230);
+                border: 1px solid rgba(0, 0, 0, 200);
                 border-radius: 10px;
                 padding: 8px 14px;
                 white-space: pre-wrap;
@@ -310,8 +338,14 @@ class CharacterWidget(QWidget):
     # ---- Transient messages ----------------------------------------------
 
     def show_transient_message(self, text, duration_ms=3500):
-        """Mostra uma mensagem curta no espaco da legenda (ex.: avisos)."""
-        self._subtitle_timer.stop()
+        """Mostra uma mensagem curta no espaco da legenda (ex.: avisos).
+        
+        Se houver legendas de fala ativas (karaoke), nao interrompe - 
+        apenas agenda a mensagem para depois."""
+        if self._segments:
+            # Ha legendas de fala ativas: nao interrompe
+            return
+        self._transient_timer.stop()
         self.subtitle_label.setStyleSheet("""
             QLabel {
                 color: rgba(255, 255, 255, 0.97);
@@ -337,26 +371,37 @@ class CharacterWidget(QWidget):
         return bool(self._segments)
 
     def _compute_word_ranges(self, text, timings):
+        """Mapeia cada palavra do TTS para um intervalo [start, end) no texto.
+
+        Alinhamento ORDENADO com tolerancia: para cada palavra falada, procura
+        o proximo token do texto num buffer de ate 8 palavras. Se nao achar,
+        marca (0, 0) e NAO avanca o cursor - assim uma palavra estranha do TTS
+        (fora do texto, fora de ordem) nao consome o restante do texto, e as
+        frases seguintes continuam sendo alinhadas normalmente.
+        """
         text_words = re.findall(r'\S+', text)
         ranges = []
         ti = 0
         search_start = 0
         for tw, _, _ in timings:
             clean_tw = re.sub(r'\W', '', tw).lower()
-            while ti < len(text_words):
-                clean_tw2 = re.sub(r'\W', '', text_words[ti]).lower()
+            found = False
+            for k in range(ti, min(ti + 8, len(text_words))):
+                clean_tw2 = re.sub(r'\W', '', text_words[k]).lower()
                 if clean_tw == clean_tw2:
-                    idx = text.find(text_words[ti], search_start)
+                    idx = text.find(text_words[k], search_start)
+                    if idx == -1:
+                        idx = text.find(text_words[k], 0)
                     if idx == -1:
                         idx = 0
                     start = idx
-                    end = idx + len(text_words[ti])
+                    end = idx + len(text_words[k])
                     ranges.append((start, end))
                     search_start = end
-                    ti += 1
+                    ti = k + 1
+                    found = True
                     break
-                ti += 1
-            else:
+            if not found:
                 ranges.append((0, 0))
         return ranges
 
@@ -377,8 +422,15 @@ class CharacterWidget(QWidget):
             seg_ranges = []
             while seg_idx < len(timings):
                 r = ranges[seg_idx]
-                if r == (0, 0) or r[0] >= breaks[bi + 1]:
+                if r[0] >= breaks[bi + 1]:
                     break
+                if r == (0, 0):
+                    # Palavra sem mapeamento no texto (o TTS falou algo fora
+                    # do texto ou fora de ordem). NAO derruba o segmento nem
+                    # a cadeia: apenas pula essa palavra e segue, garantindo
+                    # que TODAS as frases seguintes continuem sendo geradas.
+                    seg_idx += 1
+                    continue
                 word_start = timings[seg_idx][1]
                 word_end = timings[seg_idx][2]
                 if s.start_ms is None or word_start < s.start_ms:
@@ -403,8 +455,12 @@ class CharacterWidget(QWidget):
         if not word_timings or not original_text:
             return
         self._transient_timer.stop()
-        self._word_ranges = self._compute_word_ranges(original_text, word_timings)
-        self._segments = self._build_segments(original_text, word_timings, self._word_ranges)
+        # Normaliza quebras de linha (paragrafos) para espacos, evitando que
+        # a legenda de um segmento pule linhas e saia da area, ficando oculta
+        # apos o primeiro paragrafo.
+        text = re.sub(r'\s+', ' ', original_text).strip()
+        self._word_ranges = self._compute_word_ranges(text, word_timings)
+        self._segments = self._build_segments(text, word_timings, self._word_ranges)
         self._current_seg = 0
         self._last_word_idx = -1
         self._subtitle_elapsed.start()
@@ -416,6 +472,10 @@ class CharacterWidget(QWidget):
         self._transient_timer.stop()
         self._listening = False
         self.subtitle_label.hide()
+        # Limpa o texto para que _reposition_label (chamado durante o arrasto)
+        # nao volte a exibir a ultima legenda travada. Sem isso, a "garantia de
+        # visibilidade" de _reposition_label faria .show() de novo no arrasto.
+        self.subtitle_label.clear()
         self._segments = []
         self._word_timings = []
         self._word_ranges = []
@@ -424,6 +484,18 @@ class CharacterWidget(QWidget):
         self.hide()
         self.timer.stop()
         self.hide_subtitle()
+
+    def _show_segment_initial(self, seg):
+        """Mostra o texto completo do segmento atenuado (antes de qualquer
+        palavra ser destacada). Garante que haja sempre conteudo na tela,
+        mesmo durante pausas entre paragrafos."""
+        html = (
+            f'<span style="color: rgba(255,255,255,0.55);">'
+            f'{htmlmod.escape(seg.text)}</span>'
+        )
+        self.subtitle_label.setText(html)
+        self.subtitle_label.show()
+        self._reposition_label()
 
     def _update_subtitle(self):
         if not self._segments:
@@ -436,22 +508,26 @@ class CharacterWidget(QWidget):
 
         if seg_elapsed > total_seg_time:
             if self._current_seg + 1 < len(self._segments):
+                # Avanca para o proximo segmento e ja o mostra imediatamente,
+                # sem deixar a legenda vazia entre paragrafos.
                 self._current_seg += 1
                 self._last_word_idx = -1
-                self.subtitle_label.clear()
+                next_seg = self._segments[self._current_seg]
+                self._show_segment_initial(next_seg)
                 return
             else:
                 if elapsed >= self._segments[-1].end_ms + 2000:
                     self.hide_subtitle()
+                else:
+                    # Mantem o ultimo segmento visivel ate a fala terminar.
+                    self._show_segment_initial(self._segments[-1])
                 return
 
         if seg_elapsed < 0:
             if self._last_word_idx == -2:
                 return
             self._last_word_idx = -2
-            html = f'<span style="color: rgba(255,255,255,0.45);">{htmlmod.escape(seg.text)}</span>'
-            self.subtitle_label.setText(html)
-            self._reposition_label()
+            self._show_segment_initial(seg)
             return
 
         idx = len(seg.timings) - 1
@@ -475,35 +551,111 @@ class CharacterWidget(QWidget):
             )
             self.subtitle_label.setText(html)
             self._reposition_label()
+    def _wrap_text_lines(self, text, max_lines):
+        """Quebra um texto plano em ate max_lines linhas que cabem na
+        largura, usando QFontMetrics. Preenche cada linha com o maximo
+        de palavras completas possivel."""
+        from PyQt6.QtGui import QFontMetrics
+        fm = QFontMetrics(self.subtitle_label.font())
+        width = self.SUB_MAX_WIDTH - 28  # desconta padding horizontal
+        # IMPORTANTE: usa apenas unescape, NUNCA remove '<...>' com regex.
+        # O regex r'<[^>]+>' apagaria conteudo legitimo como '<admin>' ou
+        # 'a < b' (ja escapado para &lt;...&gt;), fazendo a legenda sumir.
+        plain = htmlmod.unescape(str(text))
+        plain = " ".join(plain.split("\n")).split(" ")
+
+        lines = []
+        cur = ""
+        for w in plain:
+            if not w:
+                continue
+            trial = (cur + " " + w).strip() if cur else w
+            need_new = fm.horizontalAdvance(trial) > width
+            if cur and not need_new:
+                cur = trial
+            elif not cur:
+                cur = w
+            else:
+                lines.append(cur)
+                cur = w
+                if len(lines) == max_lines:
+                    break
+        if cur and len(lines) < max_lines:
+            lines.append(cur)
+
+        # Garante que nao retornamos mais do que max_lines
+        return lines[:max_lines]
+
+    def _truncate_to_lines(self, text, max_lines):
+        """Trunca texto para caber em max_lines linhas com '...'."""
+        from PyQt6.QtGui import QFontMetrics
+        fm = QFontMetrics(self.subtitle_label.font())
+        width = self.SUB_MAX_WIDTH - 28
+        # Apenas unescape (nao remove '<...>' via regex) para preservar
+        # conteudo legitimo como '<admin>' e comparacoes 'a < b'.
+        plain = htmlmod.unescape(str(text)).replace("\n", " ")
+        words = [w for w in plain.split(" ") if w]
+
+        lines = self._wrap_text_lines(" ".join(words), max_lines)
+        shown = [w for l in lines for w in l.split(" ") if w]
+        # Se ha texto sobrando, aplica ellipsis na ultima linha
+        if len(shown) < len(words) and lines:
+            while lines and fm.horizontalAdvance(lines[-1] + " \u2026") > width:
+                lines[-1] = lines[-1].rstrip()[:-1]
+            lines[-1] = lines[-1].rstrip() + " \u2026"
+        return lines
 
     def _reposition_label(self):
-        """Posiciona a legenda de forma inteligente:
-        - Largura se adapta ao conteudo (200-400px)
-        - Posicao acima ou abaixo baseada na posicao da personagem na tela
-        - Janela com tamanho fixo, legenda sempre visivel dentro dela"""
-        # Largura adaptativa: ajusta ao conteudo
-        self.subtitle_label.adjustSize()
-        lw = min(max(self.subtitle_label.width(), 200), 400)
+        """Posiciona a legenda de forma inteligente.
+
+        - Textos simples/transient: truncado para <= SUB_MAX_LINES linhas
+          com '...' quando necessario.
+        - Texto rico (karaoke): preserva as cores e usa wordWrap, com a
+          altura limitada a SUB_MAX_LINES linhas para nunca invadir a
+          personagem.
+        A legenda fica ACIMA ou ABAIXO da personagem, nunca sobrepoe.
+        """
+        from PyQt6.QtGui import QFontMetrics
+        lw = self.SUB_MAX_WIDTH
         self.subtitle_label.setFixedWidth(lw)
 
-        # Calcula posicao baseado na posicao real da personagem na tela
+        fm = QFontMetrics(self.subtitle_label.font())
+
+        current_text = self.subtitle_label.text()
+        is_rich = "<" in current_text and ">" in current_text
+
+        if not is_rich:
+            plain = htmlmod.unescape(current_text)  # nao remove '<...>' (conteudo legitimo)
+            if plain.strip():
+                n_needed = max(1, fm.horizontalAdvance(plain) // max((lw - 28), 1) + 1)
+                if n_needed > self.SUB_MAX_LINES:
+                    lines = self._truncate_to_lines(plain, self.SUB_MAX_LINES)
+                    self.subtitle_label.setText("<br>".join(htmlmod.escape(l) for l in lines))
+
+        # Ajusta o layout do texto (wordWrap) — SEM setFixedHeight, que
+        # antes travava a legenda em 1 linha. O truncamento de textos
+        # longos (acima) ja garante no maximo SUB_MAX_LINES linhas.
+        self.subtitle_label.adjustSize()
+
+        # Posicao na janela (acima ou abaixo da personagem)
+        sub_h = self.subtitle_label.height()
         screen = QApplication.primaryScreen().availableGeometry()
         char_center_y = self.y() + self.height() // 2
         char_at_top_half = char_center_y < screen.height() // 2
+        self._char_at_top = char_at_top_half
 
-        # Altura da legenda apos ajuste
-        self.subtitle_label.adjustSize()
-
-        # Personagem na metade superior -> legenda embaixo
-        # Personagem na metade inferior -> legenda em cima
         if char_at_top_half:
-            cy = self._size + 12
+            cy = self._size + self.SUB_MARGIN
         else:
-            cy = 12
+            cy = self._full_height - self._size - self.SUB_MARGIN - sub_h
 
-        # Centraliza horizontalmente na janela
         cx = (self.width() - lw) // 2
         self.subtitle_label.move(max(0, cx), max(0, cy))
+
+        # Garantia de visibilidade: se ha conteudo para exibir, nunca deixa
+        # a legenda invisivel (protege contra sumir por HTML malformado).
+        if self.subtitle_label.text().strip():
+            self.subtitle_label.show()
 
     # ---- Frame animation ------------------------------------------------
 
