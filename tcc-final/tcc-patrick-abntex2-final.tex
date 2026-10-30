@@ -1,0 +1,1026 @@
+% Arquivo convertido para abnTeX2
+% Compilação sugerida: pdflatex -> bibtex -> pdflatex -> pdflatex
+
+\documentclass[
+  12pt,
+  openright,
+  oneside,
+  a4paper,
+  chapter=TITLE,
+  section=TITLE,
+  subsection=TITLE,
+  brazil
+]{abntex2}
+
+% ----------------------------------------------------------
+% Pacotes básicos
+% ----------------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{indentfirst}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.multipart,shapes.geometric,automata,calc}
+\usepackage[alf]{abntex2cite}
+
+% ----------------------------------------------------------
+% Configurações de aparência
+% ----------------------------------------------------------
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0.2cm}
+\OnehalfSpacing
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=black,
+  pdftitle={Trabalho de Conclusão de Curso - IA Áquila},
+  pdfauthor={Patrick Oliveira Vagetti},
+  pdfsubject={IA Áquila: assistente inteligente de suporte ao Windows 11 com Recuperação Aumentada de Geração (RAG)}
+}
+
+% ----------------------------------------------------------
+% Dados do trabalho
+% ----------------------------------------------------------
+\titulo{IA Áquila: assistente inteligente de suporte ao Windows 11 com Recuperação Aumentada de Geração (RAG)}
+\autor{Patrick Oliveira Vagetti}
+\local{Goiânia}
+\data{2026}
+\instituicao{Universidade Estadual de Goiás (UEG) -- Unidade Universitária de Trindade (UnU Trindade)}
+\tipotrabalho{Trabalho de Conclusão de Curso}
+\preambulo{Trabalho de Conclusão de Curso apresentado à Universidade Estadual de Goiás (UEG), Unidade Universitária de Trindade, como requisito parcial para a conclusão do curso de graduação. Aluno: Patrick Oliveira Vagetti. Orientador: Prof. Braully Rocha da Silva.}
+
+\begin{document}
+
+\imprimircapa
+\imprimirfolhaderosto*
+
+\pdfbookmark[0]{\contentsname}{toc}
+\tableofcontents*
+\cleardoublepage
+
+\textual
+
+\chapter{Desenho do estudo}
+
+A coleta de dados envolvendo seres humanos será conduzida pelo pesquisador integrante, Patrick Oliveira Vagetti, sob a responsabilidade do pesquisador responsável, Prof. Braully Rocha da Silva. Serão recrutados de 8 (oito) a 12 (doze) participantes voluntários, usuários iniciantes do sistema operacional Windows 11, junto à comunidade do Colégio Veritas -- Aparecida de Goiânia (instituição coparticipante), unidade localizada na Av. Independência com Saldanha Marinho, Qd. 31-A, Lt. 01-03/10, Cruzeiro do Sul, Aparecida de Goiânia/GO, CEP 74917-270. O estudo compreende duas etapas de coleta: (i) entrevista inicial semiestruturada (Apêndice A), para levantamento de dificuldades e expectativas quanto ao suporte operacional; e (ii) sessão de uso do protótipo da IA Áquila seguida de entrevista de avaliação (Apêndice B). Ambas as etapas ocorrerão presencialmente, mediante assinatura prévia do Termo de Consentimento Livre e Esclarecido -- TCLE (documento final apresentado em arquivo separado), com gravação somente em áudio, posterior transcrição e análise qualitativa de conteúdo, complementada por indicadores quantitativos de desempenho do protótipo.
+
+\chapter{Resumo}
+
+Esta pesquisa propõe o desenvolvimento da Inteligência Artificial Áquila, um assistente inteligente voltado para auxiliar usuários iniciantes no uso do Windows 11. A solução utiliza a técnica de Recuperação Aumentada de Geração (RAG) para consultar a documentação oficial da Microsoft \cite{lewis2020,microsoftWindows11} e integra um módulo de análise de captura de tela para compreender o contexto visual do usuário, fornecendo orientações operacionais passo a passo. O estudo, de natureza aplicada e abordagem mista, envolverá de 8 a 12 participantes voluntários, recrutados exclusivamente no Colégio Veritas -- Aparecida de Goiânia (instituição coparticipante), submetidos a entrevista inicial, uso do protótipo e entrevista de avaliação, mediante TCLE. Como resultado, espera-se um protótipo funcional e evidências qualitativas e quantitativas de que o suporte contextualizado reduz a dependência de terceiros e a exclusão digital.
+
+\textbf{Palavras-chave:} inteligência artificial; suporte contextualizado; Windows 11; recuperação aumentada de geração; inclusão digital.
+
+\chapter{Introdução}
+
+A inclusão digital é um desafio contemporâneo, no qual o simples acesso à tecnologia não garante o domínio operacional por parte dos usuários. O sistema operacional Windows 11 é amplamente utilizado em computadores pessoais, porém uma parcela de seus usuários enfrenta dificuldades em tarefas básicas, o que gera insegurança, dependência de terceiros e baixa produtividade. Soluções tradicionais de suporte frequentemente impõem ao usuário a busca ativa por documentação em interfaces não adaptadas ao seu nível de conhecimento.
+
+Nesse cenário, os agentes conversacionais baseados em Inteligência Artificial apresentam-se como ferramentas capazes de modernizar o suporte técnico e promover a acessibilidade. Este projeto propõe o desenvolvimento da IA Áquila, uma aplicação de suporte inteligente e flutuante que atua continuamente em segundo plano, combinando Processamento de Linguagem Natural (PLN) com o pipeline de RAG para consultar a documentação oficial do Windows 11, além de capturar e analisar a tela do usuário para fornecer respostas contextualizadas \cite{jurafsky2023,lewis2020,microsoftWindows11}.
+
+\section{Tema}
+
+Desenvolvimento de uma Inteligência Artificial denominada Áquila, voltada a auxiliar usuários iniciantes na utilização do sistema operacional Windows 11. A solução consiste em um assistente conversacional inteligente que reside no canto inferior direito da tela, integrado ao ambiente de trabalho do usuário como aplicação em segundo plano. A IA utiliza a técnica de Recuperação Aumentada de Geração (RAG) para indexar e consultar a documentação oficial do Windows 11, fornecendo respostas precisas, contextuais e orientadas ao passo a passo sobre dúvidas operacionais. Adicionalmente, o assistente possui capacidade de captura e análise da tela do usuário, permitindo identificar o contexto visual atual e oferecer orientações específicas ao que está sendo exibido.
+
+\section{Delimitação}
+
+O estudo delimita-se ao desenvolvimento e à avaliação da IA Áquila no ambiente do sistema operacional Windows 11, com foco em usuários iniciantes ou com baixo nível de alfabetização digital. Serão abordados:
+
+\begin{itemize}[leftmargin=*]
+  \item interface de chat flutuante e personagem animada, executadas continuamente em segundo plano;
+  \item pipeline de RAG para indexação e recuperação de conteúdo da documentação oficial do Windows 11;
+  \item Processamento de Linguagem Natural (PLN) para interpretação de perguntas em linguagem cotidiana;
+  \item captura e análise da tela do usuário (OCR e descrição visual) para contextualização das respostas;
+  \item interação multimodal por texto e por voz (\textit{push-to-talk}), com síntese de voz e legendas sincronizadas.
+\end{itemize}
+
+Não serão abordados: alterações profundas no sistema operacional, suporte corporativo complexo ou desenvolvimento de um novo sistema operacional. A solução não executa comandos no sistema por iniciativa própria, limitando-se a orientar o usuário com base na documentação oficial.
+
+\section{Questão de pesquisa}
+
+Como o desenvolvimento de uma Inteligência Artificial baseada em RAG pode fornecer suporte contextualizado e acessível a usuários iniciantes do sistema operacional Windows 11, utilizando a documentação oficial como base de conhecimento e o contexto visual da tela como elemento orientador?
+
+\chapter{Relevância social ou justificativa}
+
+A presente pesquisa justifica-se pela necessidade de promover a autonomia digital de usuários com baixo nível de alfabetização em informática. Muitos usuários possuem acesso a computadores, mas não dominam funções básicas do sistema operacional, o que gera insegurança e dependência de terceiros para tarefas simples. A IA Áquila propõe uma abordagem inovadora ao integrar, de forma simultânea, a Recuperação Aumentada de Geração (RAG), que fundamenta as respostas na documentação oficial e mitiga alucinações da IA; o Processamento de Linguagem Natural (PLN), que permite a interação em linguagem cotidiana; e a análise de captura de tela, que elimina a necessidade de o usuário descrever verbalmente o que está vendo \cite{jurafsky2023,lewis2020}.
+
+Do ponto de vista social, o projeto contribui diretamente para a redução da exclusão digital, sobretudo de usuários iniciantes, idosos ou com baixo letramento tecnológico. Do ponto de vista acadêmico, articula conhecimentos de Inteligência Artificial, Interação Humano-Computador e Engenharia de Software \cite{pressman2016,russell2021}, e a sistematização metodológica obtida poderá servir de base replicável para outras soluções assistivas.
+
+\chapter{Hipóteses}
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Hipótese positiva (H1):} o uso de um assistente virtual contextualizado visualmente e fundamentado em RAG sobre a documentação oficial melhora a percepção de autonomia dos usuários iniciantes e reduz sua dependência de terceiros para resolver dúvidas operacionais no Windows 11.
+  \item \textbf{Hipótese nula (H0):} não há diferença perceptível, relatada pelos participantes, entre o uso do assistente Áquila e as formas tradicionais de busca por suporte (documentação, terceiros) quanto à autonomia e à rapidez na resolução de dúvidas operacionais.
+  \item \textbf{Hipótese negativa (H2):} a funcionalidade de captura e análise da tela é percebida pelos participantes como um risco à privacidade que supera os eventuais benefícios de contextualização, reduzindo a confiança e a adesão ao assistente.
+\end{itemize}
+
+As hipóteses foram redigidas de forma clara, específica e verificável por meio dos instrumentos de coleta (Apêndices A e B), sem conter juízos morais, sendo plausíveis e consistentes com a fundamentação teórica apresentada.
+
+\chapter{Objetivos}
+
+\section{Objetivo geral}
+
+Desenvolver a IA Áquila, uma aplicação de suporte inteligente ao Windows 11 que utiliza RAG sobre a documentação oficial para responder dúvidas operacionais de usuários iniciantes, com contextualização visual da tela em tempo real.
+
+\section{Objetivos específicos}
+
+\begin{itemize}[leftmargin=*]
+  \item levantar os principais desafios enfrentados por usuários iniciantes na utilização do Windows 11;
+  \item projetar a arquitetura funcional da IA Áquila, incluindo a interface, o pipeline de RAG e o módulo de análise de tela;
+  \item implementar a indexação vetorial da documentação oficial do Windows 11 para uso como base de conhecimento;
+  \item desenvolver a interface de chat flutuante em Python, persistente em segundo plano no Windows 11;
+  \item implementar o módulo de captura e interpretação de tela para contextualização das respostas;
+  \item avaliar, junto a participantes voluntários, a usabilidade, a clareza das respostas e a eficiência da solução mediante entrevistas antes e depois do uso do protótipo;
+  \item analisar os resultados obtidos e identificar limitações e possibilidades de evolução do sistema.
+\end{itemize}
+
+\chapter{Metodologia proposta}
+
+\section{a) Tipo de estudo}
+
+Trata-se de pesquisa aplicada, com desenvolvimento de software orientado pela abordagem Design Science \cite{hevner2004design}, de abordagem mista (quali-quantitativa), que integra dados qualitativos e quantitativos \cite{creswell2013pesquisa}, e delineamento exploratório-descritivo, estruturada em ciclos ágeis de implementação e avaliação. Não haverá grupo controle; a avaliação é do tipo antes-depois (pré-teste e pós-teste) com os mesmos participantes.
+
+\section{b) Local de realização da pesquisa}
+
+O desenvolvimento do protótipo ocorrerá no ambiente acadêmico da Universidade Estadual de Goiás (UEG) -- Unidade Universitária de Trindade. A coleta de dados junto a seres humanos (recrutamento, entrevistas e sessão de uso do protótipo) será realizada presencialmente no laboratório de informática do Colégio Veritas -- Aparecida de Goiânia, unidade localizada na Av. Independência com Saldanha Marinho, Qd. 31-A, Lt. 01-03/10, Cruzeiro do Sul, Aparecida de Goiânia/GO, CEP 74917-270, instituição coparticipante que já formalizou anuência por meio de Declaração de Autorização assinada por sua direção, anexada a este protocolo.
+
+\section{c) Participantes da pesquisa -- população de estudo e número amostral}
+
+A população de estudo é composta por usuários iniciantes do sistema operacional Windows 11, maiores de idade, vinculados exclusivamente à comunidade do Colégio Veritas -- Aparecida de Goiânia. Em razão do caráter qualitativo e exploratório da avaliação de usabilidade, estima-se uma amostra não probabilística, por conveniência, de 8 (oito) a 12 (doze) participantes, número compatível com estudos de usabilidade e passível de ajuste por saturação teórica dos dados qualitativos coletados nas entrevistas.
+
+\section{d) Critérios de inclusão e exclusão}
+
+\textbf{Critérios de inclusão:} serão incluídos voluntários maiores de 18 anos, com baixo grau de familiaridade operacional com o Windows 11, que concordem em testar o protótipo e assinem o TCLE.
+
+\textbf{Critérios de exclusão:} serão excluídos indivíduos com conhecimentos técnicos intermediários ou avançados em informática, menores de idade, e quaisquer interessados que se recusem a assinar o Termo de Consentimento Livre e Esclarecido.
+
+\section{e) Etapas da pesquisa}
+
+\begin{enumerate}[leftmargin=*]
+  \item recrutamento, mediante convite aos possíveis participantes (Apêndice C), e obtenção do consentimento por meio do TCLE, antes de qualquer procedimento com os participantes;
+  \item entrevista inicial semiestruturada, para mapeamento de necessidades (Apêndice A);
+  \item desenvolvimento do protótipo da IA Áquila (etapa que não envolve seres humanos);
+  \item sessão prática de uso do protótipo pelo participante, com registro dos indicadores quantitativos (Apêndice D);
+  \item entrevista de avaliação pós-uso (Apêndice B);
+  \item transcrição, anonimização e análise dos dados coletados;
+  \item devolutiva dos resultados aos participantes e à instituição coparticipante.
+\end{enumerate}
+
+\section{f) Forma de recrutamento dos participantes da pesquisa}
+
+O recrutamento será feito por convite direto e voluntário dos pesquisadores, exclusivamente junto à comunidade do Colégio Veritas -- Aparecida de Goiânia, por meio de comunicado explicando os objetivos, procedimentos, riscos e benefícios da pesquisa, cujo texto integra este protocolo (Apêndice C). O recrutamento somente será iniciado após a aprovação ética. Não há qualquer vínculo hierárquico, de subordinação ou dependência entre o pesquisador e os potenciais participantes, de modo a preservar a livre manifestação de vontade. A adesão é espontânea, sem qualquer forma de pressão ou incentivo financeiro.
+
+\section{g) Processo de consentimento/assentimento}
+
+O pesquisador integrante, Patrick Oliveira Vagetti, realizará a leitura conjunta e a explicação verbal do TCLE (documento final apresentado em arquivo separado) a cada participante, individualmente, antes de qualquer procedimento de coleta, garantindo tempo para esclarecimento de dúvidas. Uma via do termo, assinada, será entregue ao participante, e a outra ficará arquivada com o pesquisador responsável, separadamente dos demais dados da pesquisa. A participação somente terá início após a assinatura do TCLE, sendo assegurado o direito de recusa ou de retirada do consentimento a qualquer momento, sem qualquer ônus ou prejuízo. Por se tratar de estudo com participantes exclusivamente maiores de idade e capazes, não será utilizado Termo de Assentimento (TALE).
+
+\section{h) Técnicas de análise dos dados}
+
+As entrevistas serão gravadas somente em áudio (sem gravação de vídeo) e integralmente transcritas. Os dados textuais serão submetidos à análise de conteúdo qualitativa, com categorização temática relativa à usabilidade, à autonomia digital percebida e à percepção de risco/privacidade. Complementarmente, serão coletados indicadores quantitativos de desempenho do protótipo (tempo de resposta, número de interações e taxa de sucesso nas tarefas orientadas), tabulados e analisados por estatística descritiva em planilha eletrônica (Microsoft Excel). O tempo de resposta e o número de interações serão registrados automaticamente pelo protótipo, em arquivo de log local que contém apenas data/hora, duração e contagem de mensagens, sem o conteúdo das mensagens, sem imagens de tela e sem identificação do participante; a taxa de sucesso nas tarefas será registrada manualmente pelo pesquisador na ficha do Apêndice D.
+
+\section{i) Riscos e formas de minimizá-los}
+
+Os riscos envolvidos na interação são mínimos, restringindo-se à eventual frustração diante de respostas imprecisas do protótipo. Há também risco relacionado à privacidade, decorrente da funcionalidade de captura de tela. Para minimizá-los: (i) a captura de tela ocorrerá apenas mediante ação voluntária do participante ao enviar uma dúvida; (ii) será exibido aviso visual de captura de tela ativa durante os testes; (iii) dados sensíveis eventualmente exibidos serão ofuscados e anonimizados; (iv) o participante poderá interromper a sessão a qualquer momento, sem necessidade de justificativa; (v) o pesquisador prestará suporte técnico imediato em caso de qualquer intercorrência.
+
+\section{j) Benefícios diretos e/ou indiretos aos participantes da pesquisa}
+
+Não haverá retribuição financeira pela participação, sendo apenas ressarcidas as despesas dela decorrentes (como transporte, alimentação ou dados móveis), conforme o TCLE. Como benefícios diretos, os participantes terão contato prévio com uma ferramenta de apoio ao letramento digital, esclarecendo dúvidas operacionais reais durante os testes. Como benefícios indiretos, a pesquisa contribui para o avanço de tecnologias assistivas de inclusão digital e para a melhoria de interfaces humano-computador.
+
+\section{k) Formas de sigilo, privacidade e confidencialidade dos dados}
+
+Os dados coletados (gravações de áudio, transcrições, registros de log e eventuais registros de tela) serão identificados apenas por código alfanumérico, dissociado do nome do participante, e utilizados exclusivamente para os fins desta pesquisa. O armazenamento será feito em mídia física offline (HD externo), com acesso restrito ao pesquisador responsável, Prof. Braully Rocha da Silva, e ao pesquisador integrante, Patrick Oliveira Vagetti, pelo prazo de 5 (cinco) anos após a conclusão do estudo, findo o qual os dados serão definitivamente descartados. Em publicações e no relatório final, a identidade dos participantes será mantida em sigilo absoluto.
+
+\section{l) Formas de indenização e assistência ao participante da pesquisa}
+
+É garantido aos participantes o direito de solicitar indenização por eventuais danos comprovadamente decorrentes da pesquisa, por meio das vias judiciais cabíveis, nos termos dos artigos 927 a 954 do Código Civil (Lei n.º 10.406/2002) e do art. 9º, inciso VI, da Resolução CNS n.º 510/2016 \cite{cns510}. Será assegurada assistência integral, gratuita e imediata ao participante em caso de qualquer dano ou intercorrência relacionada à pesquisa, incluindo o descarte definitivo de qualquer dado sensível eventualmente capturado por engano.
+
+\section{m) Formas de devolutiva dos resultados aos participantes da pesquisa}
+
+Ao final da pesquisa, será elaborado um relatório-síntese em linguagem acessível, contendo os principais resultados agregados e anonimizados (sem identificação individual), o qual será apresentado aos participantes e à direção do Colégio Veritas -- Aparecida de Goiânia por e-mail e/ou reunião presencial, garantindo-se a devolutiva coerente com o nível de compreensão dos participantes.
+
+\chapter{Desfecho primário ou resultados esperados}
+
+Espera-se, como resultado primário, um protótipo funcional da IA Áquila, integrando pipeline de RAG sobre a documentação oficial do Windows 11 e módulo de análise de captura de tela. Como resultados secundários, espera-se obter evidências qualitativas, oriundas das entrevistas pré e pós-uso, de que o suporte contextualizado reduz a percepção de dependência de terceiros e amplia a autonomia digital de usuários iniciantes, além de indicadores quantitativos de desempenho técnico (tempo de resposta e taxa de sucesso nas tarefas) que subsidiarão a escrita final do Trabalho de Conclusão de Curso.
+
+\chapter{Cronograma}
+
+A coleta de dados com seres humanos (recrutamento, consentimento e demais procedimentos com participantes) somente terá início após a aprovação ética do CEP/UEG. As datas das etapas posteriores à aprovação são previsões e serão reajustadas caso a aprovação ocorra após o prazo indicado, respeitada a vigência da anuência do Colégio Veritas (outubro de 2026 a outubro de 2027).
+
+\begin{center}
+\begin{tabular}{@{}p{9cm}p{4.5cm}@{}}
+\toprule
+\textbf{Etapa} & \textbf{Período} \\
+\midrule
+Definição do tema e levantamento bibliográfico (RAG, PLN, IA) & 13/04/2026 a 11/05/2026 \\
+Estruturação do projeto e submissão ao CEP/UEG & 08/06/2026 a 12/10/2026 \\
+Tramitação ética e atendimento de eventuais pendências & 12/10/2026 a 11/01/2027 \\
+Recrutamento dos participantes e obtenção do consentimento (TCLE) & 11/01/2027 a 08/02/2027 \\
+Entrevista inicial com participantes (Apêndice A) & 08/02/2027 a 08/03/2027 \\
+Implementação do RAG e da interface do assistente, a partir dos resultados da entrevista inicial & 08/03/2027 a 12/04/2027 \\
+Sessão de uso do protótipo e entrevista de avaliação (Apêndice B) & 12/04/2027 a 10/05/2027 \\
+Transcrição, anonimização e análise dos dados & 10/05/2027 a 14/06/2027 \\
+Devolutiva dos resultados aos participantes & 14/06/2027 a 12/07/2027 \\
+Escrita final e defesa do Trabalho de Conclusão de Curso & 12/07/2027 a 09/08/2027 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\chapter{Orçamento}
+
+\begin{center}
+\begin{tabular}{@{}p{9cm}p{4cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Valor estimado (R\$)} \\
+\midrule
+Equipamento para desenvolvimento e testes (notebook) & 3.000,00 \\
+Consumo de APIs de modelos de linguagem (LLM) & 300,00 \\
+Material de escritório (impressões, formulários) & 100,00 \\
+Ressarcimento de despesas dos participantes (transporte, alimentação e dados móveis), conforme o TCLE & 200,00 \\
+\midrule
+\textbf{Total} & \textbf{3.600,00} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A pesquisa é autofinanciada pelos pesquisadores, não havendo fonte financiadora externa.
+
+\chapter*{Viabilidade Técnica}
+\addcontentsline{toc}{chapter}{Viabilidade Técnica}
+
+Esta seção complementa a Metodologia Proposta (Capítulo 7) com detalhes técnicos de implementação que não envolvem seres humanos. A implementação da IA Áquila apresenta viabilidade técnica sólida, apoiando-se em componentes de software maduros e amplamente documentados. O projeto combina a orquestração de informações via RAG e a interpretação de contexto visual.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Arquitetura (RAG + Visão Computacional):} o sistema será estruturado em uma camada de percepção (front-end e captura de tela) e uma camada de processamento (back-end em Python integrado a modelos de linguagem e vetorização). O pipeline de RAG atuará na busca semântica de informações \cite{lewis2020}.
+  \item \textbf{Seleção de stack:} utilização de modelos fundacionais via API ou modelos locais, combinados com banco vetorial, como ChromaDB ou FAISS, e bibliotecas de interface gráfica compatíveis com Windows 11.
+  \item \textbf{Custo computacional e infraestrutura:} a abordagem via APIs transfere o processamento pesado para a nuvem, exigindo do usuário apenas conectividade com a internet e recursos mínimos para a interface. O processamento local exigiria infraestrutura com GPU dedicada.
+  \item \textbf{Riscos técnicos:} os principais riscos envolvem latência de rede na comunicação com APIs, potenciais alucinações da IA, mitigadas pelo uso de RAG, e questões de privacidade e segurança relacionadas à captura de tela.
+\end{itemize}
+
+\section{Ferramentas e tecnologias}
+
+Python; bibliotecas de Processamento de Linguagem Natural, como spaCy e NLTK; frameworks de interface gráfica 2D compatíveis com Windows 11, como Tkinter e PyQt; bibliotecas de busca vetorial para implementação do pipeline RAG, como FAISS e ChromaDB; modelos de linguagem de grande escala via API, como OpenAI e Anthropic, ou modelos locais; bibliotecas de captura de tela, como Pillow e PyAutoGUI; sistema de empacotamento para execução em segundo plano no Windows 11.
+
+\section{Base de conhecimento}
+
+A base de conhecimento será composta pela documentação oficial do Windows 11 disponibilizada pela Microsoft, processada e indexada vetorialmente para uso no pipeline de RAG \cite{microsoftWindows11}.
+
+\section{Fases de desenvolvimento do protótipo}
+
+A construção do protótipo (etapa que não envolve seres humanos) seguirá as fases: levantamento bibliográfico; modelagem da arquitetura do sistema; construção do pipeline de RAG; desenvolvimento do protótipo da interface de chat flutuante; e implementação do módulo de captura e análise de tela, seguindo princípios de engenharia de software quanto a requisitos, prototipação, testes e validação \cite{pressman2016}. Somente após a conclusão dessas fases técnicas terá início a etapa de coleta de dados com participantes humanos, descrita no Capítulo 7.
+
+\chapter*{Fundamentação Teórica}
+\addcontentsline{toc}{chapter}{Fundamentação Teórica}
+
+\section{Estrutura conceitual}
+
+A fundamentação teórica do projeto será organizada a partir dos seguintes eixos:
+
+\begin{itemize}[leftmargin=*]
+  \item conceitos de Inteligência Artificial e agentes inteligentes \cite{russell2021};
+  \item \textit{Deep Learning} e modelos de linguagem de grande escala \cite{goodfellow2016};
+  \item Processamento de Linguagem Natural \cite{jurafsky2023};
+  \item arquitetura Transformer e mecanismos de atenção \cite{vaswani2017};
+  \item Recuperação Aumentada de Geração -- RAG \cite{lewis2020};
+  \item Interação Humano-Computador (IHC) e usabilidade;
+  \item assistentes virtuais e sistemas conversacionais;
+  \item inclusão e alfabetização digital;
+  \item arquitetura de software para sistemas inteligentes em ambiente desktop \cite{pressman2016};
+  \item documentação oficial do Windows 11 \cite{microsoftWindows11}.
+\end{itemize}
+
+\section{Inteligência artificial e agentes inteligentes}
+
+Segundo \citeonline{russell2021}, a inteligência artificial pode ser entendida como a capacidade de um agente de perceber seu ambiente e tomar ações que maximizem suas chances de sucesso. No contexto do projeto Áquila, a IA é aplicada para criar um assistente inteligente que compreende as dúvidas dos usuários iniciantes do Windows 11 e fornece respostas precisas, utilizando a documentação oficial.
+
+Um agente inteligente é qualquer sistema que percebe o seu ambiente por meio de sensores e age sobre ele por meio de atuadores \cite{russell2021}. No projeto Áquila, o agente é o assistente: seus sensores são as entradas de texto e a captura de tela, e seus atuadores são as respostas textuais e orientações exibidas.
+
+\section{Deep Learning e modelos de linguagem de grande escala}
+
+De acordo com \citeonline{goodfellow2016}, o aprendizado profundo é uma subárea baseada em redes neurais com múltiplas camadas. Os modelos de linguagem de grande escala, apoiados em arquiteturas neurais modernas, funcionam no projeto como motor cognitivo para compreender perguntas complexas e gerar respostas didáticas.
+
+A arquitetura Transformer, proposta por \citeonline{vaswani2017}, consolidou o uso de mecanismos de atenção em tarefas de linguagem natural. No contexto do projeto, esse tipo de arquitetura fundamenta a capacidade dos modelos de linguagem de interpretar perguntas, recuperar contexto e produzir respostas organizadas.
+
+\section{Processamento de linguagem natural}
+
+Conforme \citeonline{jurafsky2023}, o Processamento de Linguagem Natural estuda a interação entre computadores e linguagens humanas. No sistema Áquila, técnicas de PLN transformam a linguagem coloquial dos usuários iniciantes em representações estruturadas para busca na base de conhecimento.
+
+\section{Recuperação Aumentada de Geração}
+
+Descrito por \citeonline{lewis2020}, o RAG aprimora modelos de linguagem ao fornecer acesso a uma base externa de informações. No Áquila, o RAG reduz o risco de respostas incorretas ao orientar a geração textual com base no conteúdo previamente indexado da documentação oficial do Windows 11.
+
+\chapter{Preliminares}
+
+Antes da apresentação dos requisitos e da arquitetura, são definidos os termos técnicos empregados ao longo da documentação.
+
+\begin{longtable}{@{}p{3cm}p{12cm}@{}}
+\toprule
+\textbf{Termo} & \textbf{Definição} \\
+\midrule
+\endhead
+\textbf{Orquestrador} & Componente responsável por coordenar a execução das etapas do fluxo de resposta (busca, contexto, geração e síntese). \\
+\textbf{\textit{Thread}} & Linha de execução independente dentro do processo, usada para executar tarefas pesadas sem travar a interface (\texttt{QThread}). \\
+\textbf{\textit{Listener}} & Trecho de código que permanece ``escutando'' eventos (como teclas de atalho) e dispara ações quando eles ocorrem. \\
+\textbf{RAG} & \textit{Retrieval-Augmented Generation}: técnica que combina busca em uma base de conhecimento com a geração de texto, fundamentando as respostas. \\
+\textbf{OCR} & \textit{Optical Character Recognition}: reconhecimento de texto presente em imagens, usado na leitura da tela. \\
+\textbf{Base64} & Formato de codificação que representa dados binários (como imagens) como texto, para transmiti-los ou embuti-los em mensagens. \\
+\textbf{\textit{Pop-up}} & Janela ou aviso temporário exibido sobre a interface para notificar o usuário (ex.: prévia de captura de tela). \\
+\bottomrule
+\end{longtable}
+
+\chapter{Documentação dos requisitos}
+
+Os requisitos a seguir foram elicitados a partir do levantamento de necessidades dos usuários iniciantes -- demandas observadas no dia a dia do trabalho de suporte técnico e nas dúvidas recorrentes de alunos com o professor -- e servem de base para a implementação, a arquitetura e os diagramas. O ator principal do sistema é o \textbf{usuário iniciante}; o ator de apoio é o \textbf{próprio sistema assistente}. A organização desta seção segue o modelo de documento de requisitos de software proposto por \citeonline{sommerville2018}, distinguindo requisitos funcionais e não funcionais.
+
+\section{Requisitos funcionais}
+
+\begin{longtable}{@{}p{1.5cm}p{14cm}@{}}
+\toprule
+\textbf{Código} & \textbf{Descrição} \\
+\midrule
+\endhead
+RF1 & O sistema deve permitir que o usuário envie perguntas por \textbf{texto} em linguagem natural, com resposta em formato de conversa. \\
+RF2 & O sistema deve \textbf{sintetizar as respostas por voz} (TTS) e reproduzi-las com sincronização de legendas. \\
+RF3 & O sistema deve exibir \textbf{legendas sincronizadas palavra a palavra} (efeito \textit{karaokê}). \\
+RF4 & O sistema deve permitir \textbf{interação por voz (\textit{push-to-talk})} por meio de tecla de atalho configurável, gravando enquanto a tecla permanecer pressionada. \\
+RF5 & O sistema deve realizar \textbf{busca semântica (RAG)} na documentação oficial do Windows 11. \\
+RF6 & O sistema deve \textbf{capturar e analisar a tela} (OCR e descrição de imagem) automaticamente. \\
+RF7 & O sistema deve identificar a \textbf{versão do Windows} e a \textbf{janela ativa}. \\
+RF8 & O sistema deve apresentar a \textbf{personagem animada} flutuante. \\
+RF9 & O sistema deve permitir \textbf{arrastar a personagem} livremente com o mouse. \\
+RF10 & O sistema deve oferecer \textbf{dois modos de operação}: modo chat (texto) e modo somente fala, alternáveis por tecla de atalho. \\
+RF11 & O sistema deve oferecer \textbf{ícone na bandeja do sistema} com ações de mostrar/esconder, modos, início automático e saída. \\
+RF12 & O sistema deve apresentar uma \textbf{mensagem de boas-vindas} na primeira execução. \\
+RF13 & O sistema deve exibir \textbf{mensagens transitórias} (avisos, erros de reconhecimento). \\
+RF14 & O sistema deve \textbf{registrar as ações} realizadas (\textit{log}) e permitir consultar o histórico. \\
+RF15 & O sistema deve \textbf{verificar atualizações} ao iniciar. \\
+RF16 & O sistema deve permitir \textbf{iniciar automaticamente} com o sistema operacional. \\
+RF17 & O sistema deve permitir \textbf{interromper} a resposta em andamento. \\
+RF18 & O sistema deve exibir uma \textbf{notificação com prévia da captura} quando a tela for lida. \\
+\bottomrule
+\end{longtable}
+
+\section{Requisitos não funcionais}
+
+\begin{longtable}{@{}p{1.5cm}p{14cm}@{}}
+\toprule
+\textbf{Código} & \textbf{Descrição} \\
+\midrule
+\endhead
+RNF1 & \textbf{Usabilidade:} interface compreensível por usuários sem conhecimento técnico, com linguagem simples. \\
+RNF2 & \textbf{Desempenho:} sistema responsivo em hardware de baixo custo (sem GPU dedicada). \\
+RNF3 & \textbf{Disponibilidade:} sistema ativo em segundo plano mesmo com janela oculta. \\
+RNF4 & \textbf{Portabilidade:} funcionamento no Windows 11 e versão equivalente para Linux. \\
+RNF5 & \textbf{Privacidade:} OCR e descrição visual realizados localmente. \\
+RNF6 & \textbf{Segurança:} assistente não deve executar comandos por iniciativa própria. \\
+RNF7 & \textbf{Compatibilidade:} Python 3.10+ com PyQt6, dependências instaláveis via \textit{script}. \\
+RNF8 & \textbf{Confiabilidade:} falhas de rede devem gerar mensagens amigáveis e não interromper a aplicação. \\
+\bottomrule
+\end{longtable}
+
+\chapter{Documentação da arquitetura}
+
+\section{Arquitetura em camadas}
+
+O sistema é organizado em camadas com responsabilidades bem delimitadas, representadas na Figura~\ref{fig:camadas}:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Camada de Apresentação:} janela de chat (PyQt6), personagem flutuante animada, legendas, notificações de captura, bandeja do sistema e indicadores de estado;
+  \item \textbf{Camada de Percepção:} captura e análise da tela (visão), captura e reconhecimento de fala (STT) e identificação do contexto do sistema;
+  \item \textbf{Camada Cognitiva:} pipeline de Recuperação Aumentada de Geração (ChromaDB e \textit{embeddings}) e orquestração do motor de linguagem;
+  \item \textbf{Camada de Atuação:} síntese de voz (TTS) com sincronização de legendas e registro de ações;
+  \item \textbf{Infraestrutura:} \textit{scripts} de instalação, inicialização, empacotador (NSIS) e verificação automática de atualizações via GitHub Releases.
+\end{itemize}
+
+\begin{figure}[htbp]
+\caption{Diagrama de pacotes: camadas da arquitetura da IA Áquila}
+\label{fig:camadas}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  >={Stealth[length=2.2mm]},
+  layer/.style={draw, rounded corners=2pt, fill=gray!10, align=center, font=\small, inner sep=5pt, text width=5.4cm, minimum height=1.9cm}]
+\node[layer] (ap) at (0,0) {\textbf{Apresentação}\\[2pt]\footnotesize AquilaChat, CharacterWidget,\\ CaptureNotification};
+\node[layer] (at) at (7,0) {\textbf{Atuação}\\[2pt]\footnotesize AquilaVoice (TTS), ActionLog};
+\node[layer] (pe) at (0,-3.4) {\textbf{Percepção}\\[2pt]\footnotesize AquilaVision, AquilaSTT, AudioRecorder,\\ HotkeyListener, win\_utils};
+\node[layer] (co) at (7,-3.4) {\textbf{Cognitiva}\\[2pt]\footnotesize AquilaBrain, ChromaDB e \textit{embeddings},\\ scrape\_windows\_docs};
+\node[layer, text width=12.4cm, minimum height=1.3cm] (in) at (3.5,-6.6) {\textbf{Infraestrutura}\\[2pt]\footnotesize instalação e empacotamento, auto\_update};
+\draw[->] (ap) -- (pe);
+\draw[->] (ap.south east) -- (co.north west);
+\draw[->] (pe) -- (co);
+\draw[->] (co) -- (at);
+\draw[->] (at) -- (ap);
+\draw[->] (co.south) -- (co.south |- in.north);
+\draw[->] (ap.west) -- ++(-0.7,0) |- (in.west);
+\end{tikzpicture}}
+\end{center}
+\fonte{Elaborada pelo autor (2026).}
+\end{figure}
+
+\section{Módulos do sistema}
+
+A tabela a seguir relaciona os principais módulos do sistema, o arquivo em que cada um é implementado, sua responsabilidade e a \textbf{camada} da arquitetura à qual pertence. Essa identificação permite associar cada componente dos diagramas da seção seguinte ao seu papel na estrutura em camadas da Figura~\ref{fig:camadas}.
+
+\begin{longtable}{@{}p{3cm}p{3cm}p{6.5cm}p{2.5cm}@{}}
+\toprule
+\textbf{Módulo} & \textbf{Arquivo} & \textbf{Responsabilidade} & \textbf{Camada} \\
+\midrule
+\endhead
+\texttt{AquilaChat} & \texttt{windows/main.py} & Orquestração geral, interface de chat, teclas de atalho, bandeja, modos de operação. & Apresentação \\
+\texttt{AquilaWorker} & \texttt{windows/main.py} & \textit{Thread} de trabalho que executa a pergunta em segundo plano (\texttt{QThread}). & Cognitiva \\
+\texttt{HotkeyListener} & \texttt{windows/main.py} & \textit{Listener} global de \textit{push-to-talk} (F4) e alternância de chat (F3). & Percepção \\
+\texttt{AquilaBrain} & \texttt{windows/brain.py} & RAG (ChromaDB e \textit{embeddings}) e invocação do motor de linguagem via CLI. & Cognitiva \\
+\texttt{AquilaVision} & \texttt{windows/vision.py} & Captura de tela (MSS), OCR (EasyOCR) e conversão para Base64. & Percepção \\
+\texttt{AquilaVoice} & \texttt{windows/voice.py} & Síntese de voz (edge-tts), reprodução (miniaudio) e \textit{cache} de áudio. & Atuação \\
+\texttt{AquilaSTT} / \texttt{AudioRecorder} & \texttt{windows/stt.py} & Reconhecimento de fala (Google Speech) e gravação do microfone. & Percepção \\
+\texttt{CharacterWidget} & \texttt{windows/character.py} & Personagem flutuante, animações, legendas \textit{karaokê}, arrasto com barreiras. & Apresentação \\
+\texttt{CaptureNotification} & \texttt{windows/main.py} & \textit{Pop-up} com prévia da captura de tela. & Apresentação \\
+\texttt{AquilaVision/BLIP} & \texttt{windows/brain.py} & Legenda de imagem via modelo BLIP. & Percepção \\
+\texttt{ActionLog} & \texttt{windows/main.py} & Registro e consulta das ações realizadas. & Atuação \\
+\texttt{win\_utils} & \texttt{windows/win\_utils.py} & Detecção da versão do Windows e informações do sistema. & Percepção \\
+\texttt{scrape\_windows\_docs} & \texttt{scrape\_windows\_docs.py} & Coleta e indexação da documentação oficial para o RAG. & Cognitiva \\
+\texttt{auto\_update} & \texttt{auto\_update.py} & Verificação da última versão publicada no GitHub. & Infraestrutura \\
+\bottomrule
+\end{longtable}
+
+\section{Pipeline de Recuperação Aumentada de Geração (RAG)}
+
+O pipeline RAG é executado em duas etapas: \textbf{indexação} e \textbf{consulta}.
+
+Na \textbf{indexação}, o \textit{script} \texttt{scrape\_windows\_docs.py} baixa páginas oficiais da Microsoft por categoria -- conceitos básicos, instalação e atualização, solução de problemas, segurança e versões. O conteúdo é extraído como texto puro com a biblioteca \texttt{trafilatura}, salvo com metadados, dividido em \textit{chunks} de 500 caracteres com sobreposição de 50 (\texttt{RecursiveCharacterTextSplitter}) e vetorizado com o modelo \texttt{all-MiniLM-L6-v2} (Hugging Face). Os vetores são persistidos em \textbf{ChromaDB}.
+
+Na \textbf{consulta}, o \texttt{AquilaBrain} recebe a pergunta do usuário e executa \texttt{similarity\_search} com os \textbf{três} trechos mais relevantes ($k = 3$). O contexto recuperado é inserido no \textit{prompt} junto com pistas contextuais: versão do Windows, título da janela ativa, texto OCR e descrição visual (BLIP).
+
+\section{Mecanismo de resposta (motor de linguagem)}
+
+O motor de linguagem é invocado por meio da linha de comando (\texttt{opencode run}), com agente dedicado ``aquila'' e modelo \texttt{omniroute/auto/chat}. O agente foi configurado com a regra de ouro de \textbf{responder diretamente} ao usuário, sem executar comandos no sistema por iniciativa própria -- reforçando usabilidade e segurança.
+
+\section{Fluxo de interação por voz (\textit{push-to-talk})}
+
+\begin{enumerate}[leftmargin=*]
+  \item O usuário pressiona e segura \textbf{F4}; o \texttt{HotkeyListener} sinaliza o início da gravação.
+  \item O \texttt{AudioRecorder} grava o microfone em \textit{buffer} de memória (16 kHz, mono).
+  \item Ao soltar F4, o áudio passa por \textbf{ganho automático} e é convertido para PCM de 16 bits.
+  \item O texto transcrito é submetido ao fluxo de pergunta -- RAG, contexto visual e motor de linguagem.
+  \item A resposta é sintetizada por voz (\texttt{edge-tts}, voz \texttt{pt-BR-ThalitaNeural}) com \textit{WordBoundary} gerando os instantes de cada palavra.
+\end{enumerate}
+
+\section{Fluxo de análise visual}
+
+Quando a pergunta envolve conteúdo da tela (heurística de palavras-chave), o sistema captura o monitor principal (MSS), exibe \textit{pop-up} de prévia e envia a imagem para: (i) \textbf{OCR} com EasyOCR; e (ii) modelo \textbf{BLIP} para descrição geral da cena. Ambos os resultados entram no \textit{prompt}.
+
+\section{Sincronização das legendas (\textit{karaokê})}
+
+A resposta é normalizada e alinhada aos tempos do TTS, depois dividida em segmentos por frase. Um \texttt{QTimer} de 50~ms consulta o tempo decorrido e avança o segmento e a palavra em destaque. O texto é renderizado em HTML rico com a palavra atual em ciano e negrito (\texttt{\#00d4ff}).
+
+\section{Concorrência}
+
+A interface PyQt6 roda na \textit{thread} principal. As tarefas pesadas são isoladas em \textit{threads} próprias: \texttt{AquilaWorker} (\texttt{QThread}), \textit{thread} de apresentação de voz, \texttt{HotkeyListener} (\texttt{QThread}) e transcrição de fala. Essa separação evita o travamento da interface.
+
+\chapter{Documentação das telas}
+
+\section{Janela da personagem flutuante (\texttt{CharacterWidget})}
+
+Janela sem bordas (\textit{frameless}) e transparente, sempre sobre as demais janelas. O \textit{sprite} da personagem ($\approx$180~px) é centralizado na janela (380~px) e apoiado na parte inferior; a área superior fica reservada para a legenda. Comportamentos:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{arrasto livre:} posição preservada em disco (\texttt{settings.json});
+  \item \textbf{limites de tela:} barreiras impedem que a personagem saia das bordas;
+  \item \textbf{estados de animação:} ociosa (\textit{IDLE}) e falando (\textit{SPEAK});
+  \item \textbf{estado de escuta:} indicador ``Ouvindo'' enquanto F4 está pressionado.
+\end{itemize}
+
+\section{Janela de chat (\texttt{AquilaChat})}
+
+Janela flutuante ($300 \times 450$~px, redimensionável), translúcida, posicionada no canto inferior direito. É composta por:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{barra de título:} ``ÁQUILA IA'' e botões Interromper, Tela cheia e Fechar;
+  \item \textbf{área de conversa:} histórico com mensagens do usuário e da Áquila, renderizadas em \textit{Markdown};
+  \item \textbf{campo de entrada:} envio pela tecla Enter;
+  \item \textbf{indicador de status:} mensagens progressivas (``pensando'', ``consultando base...'').
+\end{itemize}
+
+\section{Legendas \textit{karaokê}}
+
+Durante a resposta por voz, o balão da personagem exibe todo o texto do segmento com a palavra em andamento em ciano e negrito, e o restante em branco translúcido.
+
+\section{Notificação de captura de tela}
+
+\textit{Pop-up} no canto superior esquerdo com ``Tela Capturada'' e prévia em miniatura. Após três segundos, ocorre a animação de saída.
+
+\section{Menu da bandeja do sistema}
+
+Ícone na bandeja com: Mostrar/Esconder; Modo só texto; Modo chat (F3); Iniciar com o sistema; atalho de visibilidade; e Sair.
+
+\section{Modos de operação e atalhos}
+
+\begin{center}
+\begin{tabular}{@{}p{4cm}p{10cm}@{}}
+\toprule
+\textbf{Atalho} & \textbf{Função} \\
+\midrule
+\textbf{F4} (segurar) & \textit{Push-to-talk}: grava a voz e envia como pergunta \\
+\textbf{F3} & Alterna entre modo chat e modo somente fala \\
+Enter (no campo) & Envia o texto digitado \\
+Fechar ($\times$) & Oculta a janela e mantém a Áquila ativa na bandeja \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\chapter{Diagramas}
+
+Este capítulo reúne os diagramas que documentam o \textbf{projeto do software}: o diagrama de classes (estrutura estática), o diagrama de casos de uso (interações funcionais), o diagrama de estados (ciclo de vida do assistente) e o diagrama de sequência (fluxo de uma pergunta até a resposta).
+
+\section{Diagrama de classes}
+
+O \textbf{diagrama de classes} (Figura~\ref{fig:classes}) representa a estrutura estática do software, com as principais classes do projeto, seus atributos e métodos, e as relações de agregação (losango vazado) e dependência (seta simples) entre elas. Compõe a documentação de projeto do software, na visão lógica do modelo ``4+1'' \cite{kruchten1995}.
+
+\begin{figure}[htbp]
+\caption{Diagrama de classes da IA Áquila}
+\label{fig:classes}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  >={Stealth[length=2mm]},
+  cls/.style={draw, rectangle split, rectangle split parts=3, font=\scriptsize, text width=3.5cm, align=left, inner sep=2pt, fill=white},
+  agg/.style={{Diamond[open, length=3mm]}-}]
+\newcommand{\cn}[1]{\makebox[3.5cm][c]{\textbf{#1}}}
+% linha 1
+\node[cls] (chr) at (0,0) {\cn{CharacterWidget}
+  \nodepart{second}-idle\_frames / speak\_frames\\-subtitle\_label: QLabel\\-\_segments: list
+  \nodepart{third}+set\_idle() / set\_speaking()\\+show\_subtitles(timings, text)\\+\_update\_subtitle()\\+\_clamp\_to\_screen(pos)};
+\node[cls, text width=4.8cm] (chat) at (6.5,0) {\makebox[4.8cm][c]{\textbf{AquilaChat}}
+  \nodepart{second}-worker: AquilaWorker\\-character: CharacterWidget\\-voice: AquilaVoice\\-vision: AquilaVision\\-brain: AquilaBrain\\-stt: AquilaSTT\\-recorder: AudioRecorder
+  \nodepart{third}+send\_message()\\+\_submit\_text(text, spoken)\\+on\_text\_received(response)\\+on\_subtitle\_timings(timings, text)\\+on\_response\_finished(response)\\+\_on\_ptt\_pressed() / \_on\_ptt\_released()};
+\node[cls] (hot) at (13.0,0) {\cn{HotkeyListener}
+  \nodepart{second}-key: str
+  \nodepart{third}+pressed: Signal\\+released: Signal\\+chat\_toggle\_pressed: Signal};
+% coluna esquerda
+\node[cls] (stt) at (0,-5.3) {\cn{AquilaSTT}
+  \nodepart{second}\mbox{}
+  \nodepart{third}+transcribe(audio, language)\\+\_normalize(audio)};
+\node[cls] (rec) at (0,-7.9) {\cn{AudioRecorder}
+  \nodepart{second}\mbox{}
+  \nodepart{third}+start() / stop()\\+get\_audio()\\+rms()};
+% coluna direita
+\node[cls] (wrk) at (13.0,-5.3) {\cn{AquilaWorker}
+  \nodepart{second}-brain: AquilaBrain\\-vision: AquilaVision\\-voice: AquilaVoice
+  \nodepart{third}+run()\\+stop()};
+% linha inferior
+\node[cls] (voi) at (2.0,-11.3) {\cn{AquilaVoice}
+  \nodepart{second}\mbox{}
+  \nodepart{third}+speak(text, on\_start, cache\_path)\\-\_save\_cache(...)\\-\_load\_cached(...)};
+\node[cls] (vis) at (6.5,-11.3) {\cn{AquilaVision}
+  \nodepart{second}\mbox{}
+  \nodepart{third}+capture\_screen()\\+get\_text\_from\_screen()\\+get\_image\_base64()};
+\node[cls] (bra) at (11.0,-11.3) {\cn{AquilaBrain}
+  \nodepart{second}-vector\_db: Chroma\\-embeddings
+  \nodepart{third}+ask(question, screen\_context,\\ \ vision\_callback, spoken)\\+index\_documents(path)\\+similarity\_search(question, k)};
+\node[draw, font=\scriptsize, minimum width=2.0cm, minimum height=0.8cm] (chd) at (16.4,-11.3) {\textbf{ChromaDB}};
+% agregações de AquilaChat (losango no lado do todo)
+\draw[agg] (chat.west) -- (chr.east);
+\draw[->] (chat.east) -- (hot.west);
+\draw[agg] ($(chat.west)+(0,-1.2)$) -- ++(-0.7,0) |- (stt.east);
+\draw[agg] ($(chat.west)+(0,-1.8)$) -- ++(-1.2,0) |- (rec.east);
+\draw[agg] ($(chat.east)+(0,-1.2)$) -- ++(0.7,0) |- (wrk.west);
+\draw[agg] ($(chat.south west)+(0.5,0)$) -- ++(0,-0.5) -| (voi.north);
+\draw[agg] (chat.south) -- (vis.north);
+\draw[agg] ($(chat.south east)+(-0.5,0)$) -- ++(0,-0.5) -| ($(bra.north)+(-0.7,0)$);
+% dependências de AquilaWorker
+\draw[->] ($(wrk.south)+(-0.3,0)$) -- ++(0,-0.9) -| ($(bra.north)+(0.7,0)$);
+\draw[->] ($(wrk.south)+(0.3,0)$) -- ++(0,-1.5) -| ($(vis.north)+(0.7,0)$);
+\draw[->] ($(wrk.south)+(0.9,0)$) -- ++(0,-2.1) -| ($(voi.north)+(0.7,0)$);
+\draw[->] (bra.east) -- node[above, font=\tiny]{RAG ($k=3$)} (chd.west);
+\end{tikzpicture}}
+\end{center}
+\fonte{Elaborada pelo autor (2026).}
+\end{figure}
+
+\section{Diagrama de casos de uso}
+
+No \textbf{diagrama de casos de uso} (Figura~\ref{fig:casosuso}), o ator \textbf{usuário iniciante} interage com os casos de uso do sistema, e as ligações têm os seguintes significados:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{linhas cheias:} \textbf{associações} entre o ator e os casos de uso que ele aciona diretamente;
+  \item \textbf{setas pontilhadas rotuladas \guillemotleft include\guillemotright:} dependência dos casos de uso de pergunta e de leitura/diagnóstico (UC1 a UC4) em relação ao comportamento central \textbf{``Assistente responde''}, que é sempre executado como parte deles;
+  \item \textbf{setas pontilhadas rotuladas \guillemotleft extend\guillemotright:} \textbf{extensões}, isto é, comportamentos opcionais (busca RAG, contexto de visão/OCR e contexto da janela/versão) que enriquecem a resposta do assistente quando aplicáveis.
+\end{itemize}
+
+\begin{figure}[htbp]
+\caption{Diagrama de casos de uso da IA Áquila}
+\label{fig:casosuso}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  >={Stealth[length=2.2mm]},
+  uc/.style={draw, ellipse, font=\footnotesize, align=center, minimum width=4.2cm, minimum height=0.9cm, inner sep=1pt}]
+% ator
+\draw (0,0.9) circle (0.25);
+\draw (0,0.65) -- (0,-0.2);
+\draw (-0.4,0.4) -- (0.4,0.4);
+\draw (0,-0.2) -- (-0.35,-0.8);
+\draw (0,-0.2) -- (0.35,-0.8);
+\node[font=\footnotesize, align=center] (act) at (0,-1.3) {Usuário\\iniciante};
+% casos de uso
+\node[uc] (u1) at (4.2,4.2) {UC1: Fazer pergunta por texto};
+\node[uc] (u2) at (4.2,2.9) {UC2: Fazer pergunta por voz (F4)};
+\node[uc] (u3) at (4.2,1.6) {UC3: Ler a tela / contexto visual};
+\node[uc] (u4) at (4.2,0.3) {UC4: Diagnosticar o sistema};
+\node[uc] (u5) at (4.2,-1.0) {UC5: Interromper resposta};
+\node[uc] (u6) at (4.2,-2.3) {UC6: Arrastar a personagem};
+\node[uc] (u7) at (4.2,-3.6) {UC7: Alternar modos (F3)};
+\node[uc] (u8) at (4.2,-4.9) {UC8: Configurar via bandeja};
+\node[uc, fill=gray!12] (s) at (11.8,2.25) {Assistente responde\\(texto + voz + legenda)};
+\node[uc, minimum width=3.6cm] (s1) at (11.8,5.2) {Busca na documentação (RAG)};
+\node[uc, minimum width=3.6cm] (s2) at (9.5,-1.0) {Contexto de visão / OCR};
+\node[uc, minimum width=3.6cm] (s3) at (15.2,-1.0) {Contexto da janela / versão};
+% associações
+\foreach \i in {1,...,8} \draw (0.3,0.4) -- (u\i.west);
+% include
+\foreach \i in {1,2,3,4} \draw[->, dashed] (u\i.east) -- node[font=\tiny, fill=white, inner sep=1pt, pos=0.22]{\guillemotleft include\guillemotright} (s.west);
+% extend
+\draw[->, dashed] (s1.south) -- node[font=\tiny, fill=white, inner sep=1pt]{\guillemotleft extend\guillemotright} (s.north);
+\draw[->, dashed] (s2.north) -- node[font=\tiny, fill=white, inner sep=1pt]{\guillemotleft extend\guillemotright} (s.235);
+\draw[->, dashed] (s3.north) -- node[font=\tiny, fill=white, inner sep=1pt]{\guillemotleft extend\guillemotright} (s.305);
+\end{tikzpicture}}
+\end{center}
+\fonte{Elaborada pelo autor (2026).}
+\end{figure}
+
+\section{Diagrama de estados}
+
+O \textbf{diagrama de estados} (Figura~\ref{fig:estados}) descreve o ciclo de vida do assistente, desde a inicialização até o encerramento, passando pelos estados de espera, escuta, processamento e fala.
+
+\begin{figure}[htbp]
+\caption{Diagrama de estados do assistente}
+\label{fig:estados}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  >={Stealth[length=2.2mm]},
+  st/.style={draw, rounded corners=6pt, font=\small, minimum width=2.6cm, minimum height=0.9cm, fill=gray!8},
+  lbl/.style={font=\scriptsize, align=center, fill=white, inner sep=1pt}]
+\node[circle, fill=black, minimum size=0.3cm, inner sep=0] (ini) at (-2.0,0) {};
+\node[circle, draw, minimum size=0.4cm, inner sep=0] (fim) at (0,-4.5) {};
+\node[circle, fill=black, minimum size=0.22cm, inner sep=0] at (fim) {};
+\node[st] (in) at (0,0) {Inicialização};
+\node[st] (ag) at (6,0) {Aguardando};
+\node[st] (ou) at (12,0) {Ouvindo};
+\node[st] (pr) at (12,-4.5) {Processando};
+\node[st] (fa) at (6,-4.5) {Falando};
+\node[st] (es) at (6,3.6) {Espera transitória};
+\draw[->] (ini) -- (in);
+\draw[->] (in) -- node[lbl, above]{fim do boot} (ag);
+\draw[->] (ag) -- node[lbl, above]{F4\\pressionado} (ou);
+\draw[->] (ou) -- node[lbl, right]{F4 solto\\(áudio transcrito)} (pr);
+\draw[->] (ag.south east) -- node[lbl, pos=0.8]{pergunta\\por texto} (pr.north west);
+\draw[->] (pr) -- node[lbl, above]{resposta\\pronta} (fa);
+\draw[->] ($(fa.north)+(-0.6,0)$) -- node[lbl, left]{fim da fala} ($(ag.south)+(-0.6,0)$);
+\draw[->] ($(ag.south)+(0.6,0)$) -- node[lbl, right]{F4 pressionado\\(interrupção)} ($(fa.north)+(0.6,0)$);
+\draw[->] ($(ag.north)+(-0.6,0)$) -- node[lbl, left]{aviso /\\mensagem curta} ($(es.south)+(-0.6,0)$);
+\draw[->] ($(es.south)+(0.6,0)$) -- node[lbl, right]{tempo\\expirado} ($(ag.north)+(0.6,0)$);
+\draw[->] (ag.south west) -- node[lbl, pos=0.5]{sair da\\aplicação} (fim.north east);
+\end{tikzpicture}}
+\end{center}
+\fonte{Elaborada pelo autor (2026).}
+\end{figure}
+
+\section{Diagrama de sequência}
+
+O \textbf{diagrama de sequência} (Figura~\ref{fig:sequencia}) mostra a troca de mensagens entre os principais componentes desde o envio da pergunta pelo usuário até a exibição das legendas sincronizadas.
+
+\begin{figure}[htbp]
+\caption{Diagrama de sequência do fluxo de uma pergunta}
+\label{fig:sequencia}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  >={Stealth[length=2.2mm]},
+  part/.style={draw, fill=gray!10, font=\small, minimum width=2.4cm, minimum height=0.8cm},
+  msg/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+\node[part] (u) at (0,0) {Usuário};
+\node[part] (c) at (3.4,0) {AquilaChat};
+\node[part] (w) at (6.8,0) {AquilaWorker};
+\node[part] (b) at (10.2,0) {AquilaBrain};
+\node[part] (v) at (13.6,0) {AquilaVoice};
+\foreach \p in {u,c,w,b,v} \draw[dashed] (\p.south) -- (\p |- 0,-9.6);
+\draw[->] (0,-1.2) -- node[msg, above]{pergunta (texto ou voz)} (3.4,-1.2);
+\draw[->] (3.4,-2.2) -- node[msg, above]{inicia \textit{thread} (QThread)} (6.8,-2.2);
+\draw[->] (6.8,-3.2) -- node[msg, above]{ask(pergunta)} (10.2,-3.2);
+\draw[->] (10.2,-4.2) -- ++(0.9,0) -- ++(0,-0.5) -- (10.2,-4.7);
+\node[msg, anchor=west] at (11.2,-4.45) {similarity\_search (k=3) [ChromaDB]};
+\draw[->] (10.2,-5.4) -- ++(0.9,0) -- ++(0,-0.5) -- (10.2,-5.9);
+\node[msg, anchor=west] at (11.2,-5.65) {contexto visual (OCR/BLIP), se necessário};
+\draw[->, dashed] (10.2,-6.6) -- node[msg, above]{resposta em texto} (6.8,-6.6);
+\draw[->, dashed] (6.8,-7.4) -- node[msg, above]{sinal: texto recebido} (3.4,-7.4);
+\draw[->] (6.8,-8.2) -- node[msg, above]{speak(resposta, on\_start)} (13.6,-8.2);
+\draw[->, dashed] (13.6,-8.9) -- node[msg, above]{WordBoundary (tempo de cada palavra)} (3.4,-8.9);
+\draw[->] (3.4,-9.2) -- ++(0.9,0) -- ++(0,-0.5) -- (3.4,-9.7);
+\node[msg, anchor=west, align=left] at (4.4,-9.45) {legendas \textit{karaokê}\\sincronizadas};
+\end{tikzpicture}}
+\end{center}
+\fonte{Elaborada pelo autor (2026).}
+\end{figure}
+
+\chapter{Conclusão}
+
+O presente trabalho desenvolveu a \textbf{IA Áquila}, um assistente inteligente de suporte ao Windows 11 voltado a usuários iniciantes, fundamentado na técnica de Recuperação Aumentada de Geração. A implementação consolidou os objetivos propostos: um pipeline RAG sobre a documentação oficial da Microsoft; uma interface conversacional flutuante em Python/PyQt6; um módulo de análise visual da tela (OCR e descrição de imagem); e a interação multimodal -- texto, voz (\textit{push-to-talk}) e síntese de voz com legendas sincronizadas palavra a palavra.
+
+Como contribuições técnicas, destacam-se o alinhamento tolerante de tempos do TTS ao texto, o ganho automático de áudio para microfones de sinal fraco e o agente de linguagem configurado para responder diretamente, sem executar comandos por iniciativa própria.
+
+Foram identificadas limitações que abrem espaço para trabalhos futuros: a dependência de conectividade para o reconhecimento de fala e para o motor de linguagem; a base de conhecimento, que pode ser ampliada e atualizada periodicamente; e a necessidade de testes formais de usabilidade com o público-alvo, que serão conduzidos conforme o protocolo descrito neste documento, após a aprovação ética.
+
+Por fim, a avaliação técnica preliminar indicou que a abordagem de assistente residente, com respostas fundamentadas em documentação oficial e contexto visual da tela, tem potencial para tornar o aprendizado operacional do Windows 11 mais autônomo e acessível, evidenciando a viabilidade técnica da solução como ferramenta de inclusão digital.
+
+\postextual
+
+\bibliography{referencias-patrick}
+
+\begin{apendicesenv}
+\partapendices
+
+\chapter{Roteiro de entrevista inicial -- mapeamento de necessidades e percepção de suporte (pré-desenvolvimento)}
+
+\section{Bloco 1 -- Abertura da entrevista}
+
+Esta entrevista faz parte da pesquisa de desenvolvimento da Inteligência Artificial Áquila, voltada a auxiliar usuários iniciantes na utilização do sistema operacional Windows 11. O objetivo é compreender as principais dificuldades operacionais enfrentadas por usuários iniciantes ou com baixo nível de alfabetização digital, avaliando como um assistente inteligente baseado em RAG e análise de tela pode apoiar esse processo. Não há respostas certas ou erradas; o intuito é compreender a sua experiência e perspectiva técnica.
+
+Confirma:
+
+\begin{itemize}[leftmargin=*]
+  \item Autorização para gravação em áudio e transcrição; e
+  \item Aceite do TCLE.
+\end{itemize}
+
+\section{Bloco 2 -- Cenário de uso e dificuldades com o sistema}
+
+\textit{Objetivo: entender o cenário real e as barreiras de uso do Windows 11.}
+
+\begin{itemize}[leftmargin=*]
+  \item Como você descreveria sua facilidade ou dificuldade ao realizar tarefas básicas no Windows 11 (ex.: localizar configurações, instalar programas, gerenciar arquivos)?
+  \item Quais são as dúvidas operacionais mais frequentes que você costuma ter ou observa em usuários iniciantes?
+  \item Em que medida a busca por tutoriais ou documentações tradicionais atende às suas necessidades de resolução de problemas? Por quê?
+\end{itemize}
+
+\section{Bloco 3 -- Estratégias atuais de suporte}
+
+\textit{Objetivo: analisar as alternativas de ajuda atualmente utilizadas.}
+
+\begin{itemize}[leftmargin=*]
+  \item Quando você trava em alguma tarefa no computador, a quem ou a que você recorre primeiro (ex.: familiares, amigos, buscas na internet)?
+  \item O que você considera mais frustrante ao tentar resolver um problema técnico sozinho no computador?
+  \item Você já deixou de realizar alguma tarefa ou desistiu de usar um recurso por achar o passo a passo muito complexo? Pode dar um exemplo?
+\end{itemize}
+
+\section{Bloco 4 -- Barreiras informacionais e acessibilidade}
+
+\textit{Objetivo: evidenciar as barreiras de usabilidade e letramento digital.}
+
+\begin{itemize}[leftmargin=*]
+  \item Quais são as principais dificuldades ao tentar ler e seguir manuais ou textos de ajuda na internet?
+  \item Em que medida a necessidade de descrever por texto ou falar o que está vendo na tela dificulta a busca por ajuda?
+  \item Você confia nas soluções de suporte tradicionais encontradas na web? Por quê?
+\end{itemize}
+
+\section{Bloco 5 -- Percepção sobre tecnologia e Inteligência Artificial}
+
+\textit{Objetivo: avaliar a abertura para assistentes virtuais baseados em IA.}
+
+\begin{itemize}[leftmargin=*]
+  \item Você já utilizou alguma ferramenta de IA conversacional (como o ChatGPT ou similares)? Em que contexto?
+  \item Qual é a sua percepção sobre o uso de assistentes virtuais para explicar tarefas passo a passo?
+  \item Você se sentiria confortável utilizando uma ferramenta de IA integrada ao seu ambiente de trabalho?
+\end{itemize}
+
+\section{Bloco 6 -- Apresentação do cenário da IA Áquila}
+
+\textit{Objetivo: introdução conceitual da solução tecnológica.}
+
+\begin{itemize}[leftmargin=*]
+  \item Imagine uma ferramenta de IA que reside discretamente no canto inferior direito da tela, funcionando continuamente em segundo plano. Ela utiliza a documentação oficial da Microsoft para tirar dúvidas e conta com um módulo de visão computacional capaz de ``enxergar'' o que está na sua tela no momento da dúvida, oferecendo orientações visuais e diretas em linguagem simples. Imagine poder perguntar de forma natural e receber uma resposta prática. Essa ferramenta seria útil?
+\end{itemize}
+
+\section{Bloco 7 -- Validação funcional da proposta}
+
+\textit{Objetivo: coletar impressões direcionadas aos recursos do protótipo.}
+
+\begin{itemize}[leftmargin=*]
+  \item Uma ferramenta com essas características ajudaria a reduzir a sua dependência de terceiros para resolver problemas no Windows 11? Por quê?
+  \item Em quais situações do seu dia a dia digital você mais utilizaria esse assistente?
+  \item O que essa ferramenta precisaria ter para ser realmente simples e útil para o seu perfil?
+  \item Você teria alguma preocupação em relação à privacidade ao permitir que o assistente capture a tela para entender seu problema?
+  \item Sob quais condições você confiaria nas orientações fornecidas por um assistente desse tipo?
+\end{itemize}
+
+\section{Bloco 8 -- Encerramento}
+
+\begin{itemize}[leftmargin=*]
+  \item Se você pudesse ``desenhar'' a forma ideal de receber ajuda no computador, como ela seria?
+  \item Existe algo que não perguntamos, mas que você considera importante sobre o suporte a usuários iniciantes?
+  \item Se a IA Áquila estivesse disponível hoje no seu computador, você a utilizaria?
+\end{itemize}
+
+\chapter{Roteiro de entrevista de avaliação e validação do protótipo da IA Áquila (pós-uso)}
+
+\section{Bloco 1 -- Abertura da entrevista}
+
+Esta segunda etapa da entrevista visa coletar suas percepções após o período de interação prática com o protótipo da IA Áquila (interface flutuante, pipeline RAG e análise de tela). Sua avaliação é fundamental para validar a eficácia da solução no suporte a usuários iniciantes e identificar oportunidades de melhoria técnica e de usabilidade. Reitero que os dados serão tratados com confidencialidade e utilizados estritamente para os fins desta pesquisa.
+
+Confirma:
+
+\begin{itemize}[leftmargin=*]
+  \item Autorização para gravação em áudio e transcrição; e
+  \item Manutenção do aceite do TCLE.
+\end{itemize}
+
+\section{Bloco 2 -- Experiência de uso e interface}
+
+\textit{Objetivo: entender a interação prática com o assistente flutuante.}
+
+\begin{itemize}[leftmargin=*]
+  \item Como foi sua experiência geral ao interagir com a interface de chat fixa no canto inferior direito da tela?
+  \item A posição e a persistência do assistente em segundo plano atrapalharam ou facilitaram o uso do computador?
+  \item As respostas textuais fornecidas pelo assistente foram claras, objetivas e fáceis de compreender?
+\end{itemize}
+
+\section{Bloco 3 -- Contextualização visual e RAG}
+
+\textit{Objetivo: validar a acurácia do RAG e da captura de tela.}
+
+\begin{itemize}[leftmargin=*]
+  \item O recurso de captura e análise do contexto visual da tela ajudou a IA a entender melhor o seu problema sem que você precisasse explicá-lo detalhadamente?
+  \item As orientações passo a passo fornecidas pela IA refletiram com precisão o que constava na documentação oficial do Windows 11?
+  \item Você percebeu algum momento em que a IA inventou uma informação incorreta (alucinação) ou deu uma instrução que não funcionou?
+\end{itemize}
+
+\section{Bloco 4 -- Impacto na autonomia digital}
+
+\textit{Objetivo: medir o ganho de autonomia e redução de barreiras.}
+
+\begin{itemize}[leftmargin=*]
+  \item O uso da IA Áquila reduziu a sua necessidade de pedir ajuda a outras pessoas para realizar tarefas no Windows 11?
+  \item Você sentiu maior segurança ao executar as configurações recomendadas pelo assistente?
+  \item O projeto contribuiu para diminuir sua insegurança diante de telas ou menus desconhecidos do sistema operacional?
+\end{itemize}
+
+\section{Bloco 5 -- Desempenho técnico do protótipo}
+
+\textit{Objetivo: avaliar a agilidade e fluidez do software.}
+
+\begin{itemize}[leftmargin=*]
+  \item Como você avalia a velocidade de resposta do sistema ao enviar uma dúvida?
+  \item A linguagem cotidiana (informal/simples) utilizada pela IA facilitou a compreensão dos comandos técnicos?
+  \item Houve alguma falha de travamento, lentidão ou erro na captura de tela durante os testes?
+\end{itemize}
+
+\section{Bloco 6 -- Sugestões de melhoria e escalabilidade}
+
+\textit{Objetivo: identificar pontos de evolução tecnológica.}
+
+\begin{itemize}[leftmargin=*]
+  \item O que falta na ferramenta para que ela se torne ideal para usuários iniciantes em computação?
+  \item Você recomendaria a utilização deste assistente para outras pessoas que estão aprendendo a usar o computador?
+  \item Quais recursos adicionais (como comandos de voz, por exemplo) você sugeriria implementar em versões futuras?
+\end{itemize}
+
+\section{Bloco 7 -- Encerramento}
+
+\begin{itemize}[leftmargin=*]
+  \item Após testar o protótipo, sua percepção sobre o uso de Inteligência Artificial para inclusão digital mudou de alguma forma?
+  \item Gostaria de acrescentar alguma observação sobre sua experiência de uso que não foi abordada nesta entrevista?
+\end{itemize}
+
+\chapter{Convite aos possíveis participantes da pesquisa}
+
+\noindent\textbf{Assunto:} Convite para participar de pesquisa sobre suporte ao Windows 11
+
+\bigskip
+
+Prezado(a),
+
+Você está sendo convidado(a) a participar, como voluntário(a), da pesquisa \textbf{``IA Áquila: assistente inteligente de suporte ao Windows 11 com Recuperação Aumentada de Geração (RAG)''}, desenvolvida na Universidade Estadual de Goiás (UEG) -- Unidade Universitária de Trindade, sob a responsabilidade do Prof. Braully Rocha da Silva, com a participação do aluno de graduação Patrick Oliveira Vagetti. A pesquisa conta com a anuência do Colégio Veritas -- Aparecida de Goiânia e foi submetida ao Comitê de Ética em Pesquisa da UEG (CEP/UEG).
+
+\textbf{O que é a pesquisa?} Estamos desenvolvendo a IA Áquila, um assistente que ajuda pessoas iniciantes a resolver dúvidas no Windows 11, com explicações passo a passo e em linguagem simples. Queremos saber, com a sua ajuda, quais são as dificuldades mais comuns e se o assistente é útil.
+
+\textbf{Quem pode participar?} Pessoas com 18 anos ou mais, ligadas à comunidade do Colégio Veritas -- Aparecida de Goiânia, que se consideram iniciantes no uso do Windows 11.
+
+\textbf{Como seria a sua participação?}
+
+\begin{itemize}[leftmargin=*]
+  \item uma entrevista inicial, de cerca de 15 minutos, sobre suas dificuldades e experiências com o computador; e
+  \item uma sessão de uso do protótipo, de cerca de 15 a 20 minutos, seguida de uma entrevista sobre a sua experiência.
+\end{itemize}
+
+Os encontros serão presenciais, no laboratório de informática do Colégio Veritas -- Aparecida de Goiânia, em dia e horário combinados com você. As entrevistas serão gravadas somente em áudio, se você permitir. Durante o uso do protótipo, a tela do computador só será capturada quando você mesmo(a) enviar uma dúvida ao assistente.
+
+\textbf{Riscos e benefícios.} Os riscos são mínimos (eventual desconforto ou frustração se o assistente não responder bem e preocupação com a privacidade da captura de tela), e tomaremos cuidados para reduzi-los. Você poderá conhecer uma ferramenta de apoio ao uso do computador e contribuir para ações de inclusão digital.
+
+\textbf{Sua participação é voluntária.} Você pode recusar o convite ou desistir a qualquer momento, sem qualquer prejuízo ou penalidade e sem nenhuma relação com atividades do Colégio. Não há pagamento pela participação, mas eventuais gastos decorrentes dela (como transporte, alimentação ou dados móveis) serão ressarcidos. Seu nome não será divulgado: os dados serão identificados apenas por código.
+
+Antes de qualquer procedimento, os pesquisadores lerão com você o Termo de Consentimento Livre e Esclarecido (TCLE) e responderão a todas as dúvidas. A coleta de dados só começará após a aprovação do CEP/UEG.
+
+Se tiver interesse ou quiser saber mais, entre em contato:
+
+\begin{itemize}[leftmargin=*]
+  \item Prof. Braully Rocha da Silva (pesquisador responsável): braully.silva@ueg.br -- WhatsApp (62) 98421-2634;
+  \item Patrick Oliveira Vagetti (pesquisador integrante): patrick.vagetti@aluno.ueg.br.
+\end{itemize}
+
+Agradecemos a sua atenção.
+
+\bigskip
+
+\noindent Atenciosamente,
+
+\bigskip
+
+\noindent Braully Rocha da Silva -- pesquisador responsável\\
+Patrick Oliveira Vagetti -- pesquisador integrante\\
+Universidade Estadual de Goiás (UEG) -- UnU Trindade
+
+\chapter{Ficha de registro dos indicadores quantitativos -- sessão de uso do protótipo}
+
+\noindent\textbf{Forma de registro.} Os indicadores abaixo serão registrados da seguinte maneira: (i) o \textbf{tempo de resposta} e o \textbf{número de interações} serão registrados automaticamente pelo protótipo em um arquivo de log local, contendo apenas data/hora, duração e contagem de mensagens, sem o conteúdo das mensagens, sem imagens de tela e sem dados de identificação do participante; (ii) a \textbf{taxa de sucesso nas tarefas orientadas} será registrada manualmente pelo pesquisador nesta ficha, durante a sessão de uso. O participante é identificado apenas pelo código alfanumérico.
+
+\bigskip
+
+\noindent\textbf{Código do participante:} \underline{\hspace{4cm}} \hfill \textbf{Data da sessão:} \underline{\hspace{3cm}}
+
+\medskip
+
+\noindent\textbf{Pesquisador que conduziu a sessão:} \underline{\hspace{9cm}}
+
+\bigskip
+
+\noindent\textbf{Registro por tarefa orientada}
+
+\medskip
+
+\noindent\small
+\begin{longtable}{|p{0.5cm}|p{4.6cm}|p{1.7cm}|p{1.9cm}|p{1.9cm}|p{2.2cm}|}
+\hline
+\textbf{N.º} & \textbf{Tarefa orientada (ex.: alterar o plano de fundo, localizar uma configuração, criar uma pasta)} & \textbf{Nº de interações} & \textbf{Tempo de resposta (s)} & \textbf{Concluiu com êxito?} & \textbf{Precisou de ajuda do pesquisador?} \\
+\hline
+\endhead
+1 & & & & ( ) Sim ( ) Não & ( ) Sim ( ) Não \\[0.8cm]
+\hline
+2 & & & & ( ) Sim ( ) Não & ( ) Sim ( ) Não \\[0.8cm]
+\hline
+3 & & & & ( ) Sim ( ) Não & ( ) Sim ( ) Não \\[0.8cm]
+\hline
+4 & & & & ( ) Sim ( ) Não & ( ) Sim ( ) Não \\[0.8cm]
+\hline
+5 & & & & ( ) Sim ( ) Não & ( ) Sim ( ) Não \\[0.8cm]
+\hline
+\end{longtable}
+\normalsize
+
+\bigskip
+
+\noindent\textbf{Resumo da sessão}
+
+\begin{itemize}[leftmargin=*]
+  \item Total de tarefas propostas: \underline{\hspace{2cm}}
+  \item Total de tarefas concluídas com êxito: \underline{\hspace{2cm}}
+  \item Taxa de sucesso (concluídas $\div$ propostas $\times$ 100): \underline{\hspace{2cm}}\%
+  \item Total de interações com o assistente: \underline{\hspace{2cm}}
+  \item Tempo de resposta médio (s): \underline{\hspace{2cm}}
+\end{itemize}
+
+\medskip
+
+\noindent\textbf{Observações do pesquisador (falhas técnicas, travamentos, erros de captura de tela):}
+
+\bigskip
+\noindent\rule{\textwidth}{0.4pt}
+
+\bigskip
+\noindent\rule{\textwidth}{0.4pt}
+
+\bigskip
+\noindent\rule{\textwidth}{0.4pt}
+
+\end{apendicesenv}
+
+\chapter*{Anexos}
+\addcontentsline{toc}{chapter}{Anexos}
+
+Os Apêndices A, B, C e D (roteiros de entrevista, convite aos participantes e ficha de indicadores) integram o corpo deste documento. O TCLE não consta deste documento: a única versão final, pronta para aplicação, é apresentada em arquivo separado. Integram ainda este protocolo de pesquisa os seguintes documentos anexos, submetidos individualmente na Plataforma Brasil:
+
+\begin{itemize}[leftmargin=*]
+  \item Folha de Rosto para Pesquisa Envolvendo Seres Humanos, com a Universidade Estadual de Goiás (CNPJ n.º 01.112.580/0001-71) como instituição proponente, assinada pelo pesquisador responsável e pelo responsável pela Unidade Universitária;
+  \item Termo de Consentimento Livre e Esclarecido (TCLE), em arquivo separado;
+  \item Termo de Compromisso dos Pesquisadores (ciência da Resolução CNS n.º 466/2012), assinado por Braully Rocha da Silva e Patrick Oliveira Vagetti;
+  \item Termo de Anuência da instituição coparticipante -- Colégio Veritas, Aparecida de Goiânia.
+\end{itemize}
+
+
+\end{document}
